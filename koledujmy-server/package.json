@@ -1,0 +1,10 @@
+{
+  "name": "koledujmy-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Serwer sesji globalnej aplikacji Kolędujmy",
+  "main": "server.mjs",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "ws": "8.18.0" }
+}

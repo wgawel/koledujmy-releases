@@ -1,0 +1,16 @@
+name: "Kolędujmy – serwer sesji"
+version: "1.0.3"
+slug: koledujmy
+description: "Serwer sesji globalnej aplikacji Kolędujmy – wspólne śpiewanie kolęd przez internet"
+url: "https://github.com/wgawel/koledujmy-releases"
+arch:
+  - amd64
+  - aarch64
+  - armv7
+init: false
+startup: application
+boot: auto
+ports:
+  8090/tcp: 8090
+ports_description:
+  8090/tcp: "Strona dla gości i WebSocket (wystaw przez reverse proxy z HTTPS)"

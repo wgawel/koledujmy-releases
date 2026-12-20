@@ -1,0 +1,104 @@
+// Kolędujmy – serwer sesji globalnej: strona dla gości + przekaźnik WebSocket między prowadzącym a gośćmi.
+// Ten sam protokół co serwer wbudowany w aplikację (sieć lokalna).
+import http from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { join, normalize, extname } from 'node:path';
+import { WebSocketServer } from 'ws';
+
+const PORT = parseInt(process.env.PORT || '8090', 10);
+const WEB_DIR = process.env.WEB_DIR || new URL('./web', import.meta.url).pathname;
+const ROOM_TTL_MS = 6 * 3600 * 1000;
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+
+/** room -> { key, host, guests: Map<gid,{ws,name}>, catalog, state, last } */
+const rooms = new Map();
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
+    let p = decodeURIComponent(url.pathname);
+    if (p === '/' || p.startsWith('/s/')) p = '/index.html';
+    const file = normalize(join(WEB_DIR, p));
+    if (!file.startsWith(normalize(WEB_DIR))) { res.writeHead(403); res.end(); return; }
+    const st = await stat(file).catch(() => null);
+    if (!st || !st.isFile()) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Nie znaleziono'); return; }
+    const body = await readFile(file);
+    res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream', 'cache-control': extname(file) === '.html' ? 'no-cache' : 'public, max-age=300', 'x-content-type-options': 'nosniff' });
+    res.end(body);
+  } catch (e) { res.writeHead(500); res.end(); }
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname !== '/ws') { socket.destroy(); return; }
+  wss.handleUpgrade(req, socket, head, ws => onConnection(ws, url.searchParams));
+});
+
+const send = (ws, obj) => { if (ws && ws.readyState === 1) ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); };
+const broadcast = (room, data) => { for (const g of room.guests.values()) send(g.ws, data); };
+const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f]/g, '').slice(0, n);
+
+function onConnection(ws, q) {
+  const role = q.get('role');
+  const code = clean(q.get('room'), 12).toUpperCase();
+  if (!/^[A-Z0-9]{3,12}$/.test(code)) { send(ws, { t: 'error', fatal: true, msg: 'Nieprawidłowy kod sesji' }); ws.close(); return; }
+  if (role === 'host') return onHost(ws, code, clean(q.get('key'), 64));
+  return onGuest(ws, code, clean(q.get('gid'), 40) || Math.random().toString(36).slice(2), clean(q.get('name'), 30));
+}
+
+function onHost(ws, code, key) {
+  let room = rooms.get(code);
+  if (room && room.key !== key) { send(ws, { t: 'error', fatal: true, code: 'room-taken', msg: 'Ten kod sesji jest zajęty' }); ws.close(); return; }
+  if (!room) { room = { key, host: null, guests: new Map(), catalog: null, state: null, last: Date.now() }; rooms.set(code, room); }
+  if (room.host && room.host !== ws) { try { room.host.close(4000, 'zastąpiono'); } catch (e) { /* */ } }
+  room.host = ws; room.last = Date.now();
+  send(ws, { t: 'count', count: room.guests.size });
+  broadcast(room, { t: 'host', online: true });
+  ws.on('message', data => {
+    room.last = Date.now();
+    let m; try { m = JSON.parse(data.toString()); } catch (e) { return; }
+    if (m.t === 'catalog') { room.catalog = JSON.stringify(m); broadcast(room, room.catalog); }
+    else if (m.t === 'state') { room.state = JSON.stringify(m); broadcast(room, room.state); }
+    else if (m.t === 'to') { const g = room.guests.get(m.gid); if (g) send(g.ws, m.msg); }
+    else if (m.t === 'end') { broadcast(room, { t: 'end' }); for (const g of room.guests.values()) g.ws.close(); rooms.delete(code); }
+  });
+  ws.on('close', () => { if (room.host === ws) { room.host = null; room.last = Date.now(); broadcast(room, { t: 'host', online: false }); } });
+}
+
+function onGuest(ws, code, gid, name) {
+  const room = rooms.get(code);
+  if (!room) { send(ws, { t: 'error', fatal: true, msg: `Nie ma sesji o kodzie ${code}` }); ws.close(); return; }
+  const old = room.guests.get(gid);
+  if (old && old.ws !== ws) { try { old.ws.close(4000, 'zastąpiono'); } catch (e) { /* */ } }
+  room.guests.set(gid, { ws, name });
+  room.last = Date.now();
+  if (room.catalog) send(ws, room.catalog);
+  if (room.state) send(ws, room.state);
+  send(ws, { t: 'host', online: !!room.host });
+  send(room.host, { t: 'join', gid, name, count: room.guests.size });
+  let bucket = 0; let since = Date.now();
+  ws.on('message', data => {
+    if (data.length > 4096) return;
+    if (Date.now() - since > 10000) { since = Date.now(); bucket = 0; }
+    if (++bucket > 30) return;
+    let msg; try { msg = JSON.parse(data.toString()); } catch (e) { return; }
+    room.last = Date.now();
+    send(room.host, { t: 'guest', gid, name: clean(msg.name || name, 30), msg });
+  });
+  ws.on('close', () => {
+    const cur = room.guests.get(gid);
+    if (cur && cur.ws === ws) { room.guests.delete(gid); send(room.host, { t: 'leave', gid, count: room.guests.size }); }
+  });
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms) if (!room.host && !room.guests.size && now - room.last > ROOM_TTL_MS) rooms.delete(code);
+}, 10 * 60 * 1000).unref();
+
+// Utrzymanie połączeń (proxy często zamyka bezczynne WebSockety)
+setInterval(() => { for (const ws of wss.clients) { try { ws.ping(); } catch (e) { /* */ } } }, 25000).unref();
+
+server.listen(PORT, () => console.log(`Kolędujmy: http://0.0.0.0:${PORT}  (strony: ${WEB_DIR})`));

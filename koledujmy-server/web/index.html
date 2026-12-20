@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1420">
+<title>Kolędujmy – wspólne śpiewanie</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; background: var(--bg2); border-top: 1px solid var(--line); display: flex; padding-bottom: env(safe-area-inset-bottom); }
+  .tabs button { flex: 1; border: 0; background: transparent; padding: 8px 0 10px; font-size: 12px; color: var(--fg2); display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; position: relative; }
+  .tabs button.on { color: var(--acc); font-weight: 700; }
+  .tabs svg { width: 24px; height: 24px; }
+  .tabs .badge { top: 2px; right: calc(50% - 24px); }
+  .vote { min-width: 64px; border: 1px solid var(--line); background: var(--card); border-radius: 18px; padding: 6px 10px; font-weight: 700; cursor: pointer; }
+  .vote.on { background: var(--acc); color: var(--acc-fg); border-color: var(--acc); }
+  .wait { text-align: center; color: var(--fg2); padding: 60px 20px; }
+  .wait b { color: var(--fg); font-size: 20px; display: block; margin-bottom: 8px; }
+  body.tv .tabs, body.tv #gtop .ib:not(#tvexit) { display: none; }
+  body.tv #gtop { position: static; }
+  body.tv .song .meta { display: none; }
+</style>
+</head>
+<body>
+<div id="g"></div>
+<script src="qrcode.js"></script>
+<script src="core.js"></script>
+<script src="guest.js"></script>
+</body>
+</html>

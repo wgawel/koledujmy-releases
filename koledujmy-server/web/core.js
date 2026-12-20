@@ -1,0 +1,520 @@
+/* Kolędujmy – rdzeń: format pieśni, akordy, transpozycja, renderowanie, diagramy chwytów.
+ * Wspólny dla aplikacji (WebView) i strony gości. Bez zależności. */
+(function (global) {
+  'use strict';
+
+  // ---------- Nazwy dźwięków ----------
+  const PL_NAMES = ['C', 'Cis', 'D', 'Es', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];
+  const PL_MINOR = ['c', 'cis', 'd', 'es', 'e', 'f', 'fis', 'g', 'gis', 'a', 'b', 'h'];
+  const INT_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
+  const LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, H: 11 };
+
+  // Dopuszczalne oznaczenia rodzaju akordu (po literze i znaku chromatycznym).
+  const QUAL_RE = /^(?:maj7|maj9|maj|M7|mi|min|m(?!aj)|dim7|dim|°|aug|\+9|\+|sus2|sus4|sus|add9|add2|add11|7|9|11|13|6|5|4|2|\(|\)|b5|#5|b9|#9|-)*$/;
+
+  function rootValue(letter, acc, notation) {
+    const up = letter.toUpperCase();
+    let v;
+    if (up === 'B') v = notation === 'int' ? 11 : 10; // pl: B = b-mol (B♭), H = h
+    else if (up === 'H') v = 11;
+    else v = LETTER[up];
+    if (v === undefined) return null;
+    if (acc === 'is' || acc === '#') v += 1;
+    else if (acc === 'es' || acc === 's' || acc === 'b') v -= 1;
+    else if (acc === 'isis') v += 2;
+    return (v + 12) % 12;
+  }
+
+  /** Parsuje pojedynczy akord. notation: 'pl' (małe litery = moll, H, B=B♭) lub 'int' (Am, B, Bb). */
+  function parseChord(tok, notation) {
+    if (!tok) return null;
+    let t = tok.trim().replace(/^\(|\)$/g, '');
+    if (!t) return null;
+    let bass = null;
+    const slash = t.indexOf('/');
+    if (slash > 0) {
+      const b = parseRoot(t.slice(slash + 1), notation);
+      if (b && b.rest === '') bass = b.value;
+      t = t.slice(0, slash);
+    }
+    const r = parseRoot(t, notation);
+    if (!r) return null;
+    let rest = r.rest, minor = r.minor;
+    if (/^(m(?!aj)|mi|min)/.test(rest)) { minor = true; rest = rest.replace(/^(min|mi|m)/, ''); }
+    if (rest === '-' ) { minor = true; rest = ''; }
+    if (!QUAL_RE.test(rest)) return null;
+    let qual = rest.replace('°', 'dim').replace(/^\+$/, 'aug').replace(/^M7$/, 'maj7');
+    if (qual === 'dim' || qual === 'dim7') minor = false;
+    return { root: r.value, minor, qual, bass };
+  }
+
+  function parseRoot(t, notation) {
+    const m = /^([A-Ha-h])(isis|is|es|s(?![a-z])|#|b(?![a-z]))?(.*)$/.exec(t);
+    if (!m) return null;
+    let letter = m[1], acc = m[2] || '', rest = m[3];
+    // "s" jako bemol tylko po A/E (As, Es); "b" jako bemol tylko w zapisie międzynarodowym
+    if (acc === 's' && !/[AEae]/.test(letter)) return null;
+    if (acc === 'es' && /[AEae]/.test(letter)) { acc = 's'; rest = 'e' + rest; } // nie dotyczy (Aes)
+    if (acc === 'b' && notation !== 'int' && !/^[A-Ga-g]$/.test(letter)) return null;
+    let value = rootValue(letter, acc, notation);
+    if (/^[Bb]$/.test(letter) && acc === 'b') value = 10; // „Bb” zawsze jako B♭
+    if (value === null) return null;
+    const minor = notation !== 'int' && letter === letter.toLowerCase();
+    if (notation === 'int' && letter === letter.toLowerCase()) {
+      // dopuszczamy małe litery jako moll także w zapisie międzynarodowym
+      return { value, minor: true, rest };
+    }
+    return { value, minor, rest };
+  }
+
+  /** Nazwa akordu po transpozycji. */
+  function chordName(c, notation, shift) {
+    const root = ((c.root + (shift || 0)) % 12 + 12) % 12;
+    let name;
+    if (notation === 'int') {
+      name = INT_NAMES[root] + (c.minor ? 'm' : '') + c.qual;
+    } else {
+      name = (c.minor ? PL_MINOR[root] : PL_NAMES[root]) + c.qual;
+    }
+    if (c.bass !== null && c.bass !== undefined) {
+      const b = ((c.bass + (shift || 0)) % 12 + 12) % 12;
+      name += '/' + (notation === 'int' ? INT_NAMES[b] : PL_NAMES[b]);
+    }
+    return name;
+  }
+
+  function simplify(c) {
+    let qual = '';
+    if (/dim/.test(c.qual)) qual = 'dim';
+    return { root: c.root, minor: c.minor, qual, bass: null };
+  }
+
+  /** Wersja „łatwa” akordu po przesunięciu: trójdźwięk albo septyma – co łatwiej zagrać. */
+  function easyChord(c, shift) {
+    const root = ((c.root + shift) % 12 + 12) % 12;
+    const tri = Object.assign(simplify(c), { root });
+    if (/7|9|11|13/.test(c.qual) && !/maj/.test(c.qual)) {
+      const sev = { root, minor: c.minor, qual: '7', bass: null };
+      if (chordDifficulty(sev) < chordDifficulty(tri)) return sev;
+    }
+    return tri;
+  }
+
+  /**
+   * Dzieli ciąg akordów (także sklejonych, np. "eGH7e" albo "C G (2x)") na elementy.
+   * Zwraca null, jeśli ciąg zawiera coś innego niż akordy i oznaczenia powtórzeń.
+   */
+  function tokenizeChords(str, notation) {
+    const out = [];
+    const words = str.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return null;
+    for (const w of words) {
+      if (/^\(?(x?\d+x?|\d+\s*razy|bis)\)?[.,]?$/i.test(w) || w === '|' || w === '-' || w === '–') { out.push({ extra: w }); continue; }
+      const parts = splitGlued(w, notation);
+      if (!parts) return null;
+      for (const p of parts) out.push(p);
+    }
+    return out.some(o => o.chord) ? out : null;
+  }
+
+  function splitGlued(w, notation) {
+    // najpierw cały wyraz
+    const whole = parseChord(w, notation);
+    if (whole) return [{ chord: whole, raw: w }];
+    const res = [];
+    let i = 0;
+    while (i < w.length) {
+      let found = null;
+      for (let j = w.length; j > i; j--) {
+        const piece = w.slice(i, j);
+        const extra = /^\(?(x?\d+x?)\)?$/i.test(piece) && /^\(/.test(piece);
+        if (extra) { found = { extra: piece, len: j - i }; break; }
+        const c = parseChord(piece, notation);
+        if (c) { found = { chord: c, raw: piece, len: j - i }; break; }
+      }
+      if (!found) return null;
+      res.push(found);
+      i += found.len;
+    }
+    return res;
+  }
+
+  // ---------- Format pieśni (ChordPro + chwyty na końcu wiersza po „|”) ----------
+  const LABEL_RE = /^((?:K\.\s*W\.|\d{1,2}[.)]|[IVX]{1,4}\.|Ref(?:ren)?\.?:?|Rit\.?:?|Refrain:?|Chorus:?|Ref\s*:|K\.|W\.|Solo:?|Wszyscy:?|Insieme:?)\s+)/i;
+
+  function parseSong(text, extra) {
+    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, tags: [], sections: [], raw: text };
+    Object.assign(song, extra || {});
+    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    let cur = null;
+    let explicit = false; // sekcja otwarta dyrektywą {start_of_…}
+    let lineNo = 0;
+    const startSection = (type, label) => { cur = { type, label: label || '', lines: [] }; song.sections.push(cur); };
+    const endSection = () => { cur = null; explicit = false; };
+    const meta = {};
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/\s+$/, '');
+      const d = /^\s*\{\s*([a-zA-Z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/.exec(line);
+      if (d) {
+        const name = d[1].toLowerCase(), val = (d[2] || '').trim();
+        switch (name) {
+          case 'title': case 't': song.title = val; break;
+          case 'subtitle': case 'st': song.subtitle = val; break;
+          case 'source': song.source = val; break;
+          case 'category': song.category = val; break;
+          case 'language': case 'lang': song.language = val; break;
+          case 'notation': song.notation = /int|en|us|eng/i.test(val) ? 'int' : 'pl'; break;
+          case 'key': song.key = val; break;
+          case 'capo': song.capo = parseInt(val, 10) || 0; break;
+          case 'tags': case 'tag': song.tags = val.split(/[,;]/).map(s => s.trim()).filter(Boolean); break;
+          case 'artist': case 'composer': case 'lyricist': case 'author': meta[name] = val; break;
+          case 'start_of_chorus': case 'soc': startSection('chorus', val || 'Ref.'); explicit = true; break;
+          case 'start_of_verse': case 'sov': startSection('verse', val); explicit = true; break;
+          case 'start_of_bridge': case 'sob': startSection('bridge', val); explicit = true; break;
+          case 'end_of_chorus': case 'eoc': case 'end_of_verse': case 'eov': case 'end_of_bridge': case 'eob': endSection(); break;
+          case 'comment': case 'c': case 'comment_italic': case 'ci': case 'highlight':
+            if (!cur) startSection('plain');
+            cur.lines.push({ comment: true, text: val, li: lineNo++ });
+            break;
+          case 'chorus':
+            if (!cur) startSection('plain');
+            cur.lines.push({ comment: true, text: val || 'Ref.', li: lineNo++, chorusRef: true });
+            break;
+          default: break; // nieznane dyrektywy pomijamy
+        }
+        continue;
+      }
+      if (/^\s*#/.test(line)) continue; // komentarz źródła
+      if (!line.trim()) { if (!explicit) cur = null; continue; }
+      const parsed = parseLine(line, song.notation);
+      if (!cur) {
+        let type = 'verse';
+        if (parsed.label && /^(ref|rit|chorus|refrain)/i.test(parsed.label)) type = 'chorus';
+        else if (!parsed.label || !/^\d/.test(parsed.label)) type = 'plain';
+        startSection(type, '');
+      }
+      parsed.li = lineNo++;
+      cur.lines.push(parsed);
+    }
+    song.meta = meta;
+    if (!song.title) {
+      const first = song.sections.flatMap(s => s.lines).find(l => !l.comment);
+      song.title = first ? lineText(first).replace(/[,.;:!?]+$/, '') : 'Bez tytułu';
+    }
+    if (!song.key) {
+      const c = firstChord(song);
+      if (c) song.key = chordName(c, song.notation, 0);
+    }
+    return song;
+  }
+
+  function parseLine(line, notation) {
+    let rest = line.replace(/^\s+/, '');
+    let label = '';
+    const lm = LABEL_RE.exec(rest);
+    if (lm && rest.length > lm[1].length) { label = lm[1].trim(); rest = rest.slice(lm[1].length); }
+    // chwyty na końcu wiersza: "tekst | C G"
+    let trail = null;
+    const bar = rest.lastIndexOf('|');
+    if (bar >= 0) {
+      const right = rest.slice(bar + 1);
+      const toks = right.trim() ? tokenizeChords(right, notation) : null;
+      if (toks) { trail = toks; rest = rest.slice(0, bar).replace(/\s+$/, ''); }
+    }
+    const parts = [];
+    const re = /\[([^\]]*)\]/g;
+    let last = 0, m, pendingChord = null;
+    while ((m = re.exec(rest))) {
+      const txt = rest.slice(last, m.index);
+      if (txt || pendingChord !== null) parts.push({ chordRaw: pendingChord, text: txt });
+      pendingChord = m[1];
+      last = re.lastIndex;
+    }
+    const tail = rest.slice(last);
+    if (tail || pendingChord !== null) parts.push({ chordRaw: pendingChord, text: tail });
+    for (const p of parts) {
+      if (p.chordRaw !== null && p.chordRaw !== undefined) {
+        const c = parseChord(p.chordRaw, notation);
+        if (c) p.chord = c; else {
+          const toks = tokenizeChords(p.chordRaw, notation);
+          if (toks) p.chords = toks; else p.chordText = p.chordRaw;
+        }
+      }
+    }
+    return { label, parts, trail };
+  }
+
+  function lineText(l) { return l.comment ? l.text : l.parts.map(p => p.text).join(''); }
+
+  function firstChord(song) {
+    for (const s of song.sections) for (const l of s.lines) {
+      if (l.comment) continue;
+      for (const p of l.parts) { if (p.chord) return p.chord; if (p.chords) { const c = p.chords.find(x => x.chord); if (c) return c.chord; } }
+      if (l.trail) { const c = l.trail.find(x => x.chord); if (c) return c.chord; }
+    }
+    return null;
+  }
+
+  function allChords(song) {
+    const list = [];
+    const add = c => { if (c) list.push(c); };
+    for (const s of song.sections) for (const l of s.lines) {
+      if (l.comment) continue;
+      for (const p of l.parts) { add(p.chord); if (p.chords) p.chords.forEach(x => add(x.chord)); }
+      if (l.trail) l.trail.forEach(x => add(x.chord));
+    }
+    return list;
+  }
+
+  function hasChords(song) { return allChords(song).length > 0; }
+
+  // ---------- Trudność chwytów i kapodaster ----------
+  // Klucz: wartość dźwięku + rodzaj (''|'m'|'7'|'m7'...). Wartość 1 = łatwy chwyt otwarty.
+  const EASY = new Set(['0:', '2:', '4:', '7:', '9:', '9:m', '2:m', '4:m', '4:7', '9:7', '2:7', '7:7', '0:7', '11:7', '9:m7', '4:m7', '2:m7', '0:maj7', '5:maj7', '9:sus4', '2:sus4', '4:sus4', '9:sus2', '2:sus2']);
+  function chordDifficulty(c) {
+    const key = c.root + ':' + (c.minor ? 'm' : '') + c.qual;
+    if (EASY.has(key)) return 1;
+    const tri = c.root + ':' + (c.minor ? 'm' : '');
+    if (EASY.has(tri)) return 1.5; // łatwy po uproszczeniu
+    return 3;
+  }
+
+  /** Najlepsze położenie kapodastra (0–7) dla akordów pieśni po transpozycji. */
+  function bestCapo(song, shift) {
+    const chords = allChords(song);
+    if (!chords.length) return 0;
+    let best = 0, bestScore = Infinity;
+    for (let capo = 0; capo <= 7; capo++) {
+      let score = capo * 0.15;
+      for (const c of chords) score += chordDifficulty(easyChord(c, shift - capo));
+      if (score < bestScore - 0.01) { bestScore = score; best = capo; }
+    }
+    return best;
+  }
+
+  // ---------- Renderowanie ----------
+  function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+
+  /**
+   * opts: { transpose, notation ('pl'|'int'), chords ('show'|'hide'|'easy'), repeatChords (bool) }
+   * Zwraca { html, capo, shapeShift, chordsUsed: [nazwy] }
+   */
+  function renderSong(song, opts) {
+    opts = Object.assign({ transpose: 0, notation: 'pl', chords: 'show', repeatChords: true }, opts || {});
+    const show = opts.chords !== 'hide' && hasChords(song);
+    let capo = 0;
+    let shift = opts.transpose || 0;
+    if (opts.chords === 'easy') { capo = bestCapo(song, shift); shift -= capo; }
+    const easy = opts.chords === 'easy';
+    const used = [];
+    const nameOf = c => {
+      const n = easy ? chordName(easyChord(c, shift), opts.notation, 0) : chordName(c, opts.notation, shift);
+      if (!used.includes(n)) used.push(n);
+      return n;
+    };
+    const tokHtml = toks => toks.map(t => t.chord ? `<b class="cn" data-ch="${esc(nameOf(t.chord))}">${esc(nameOf(t.chord))}</b>` : `<i class="cx">${esc(t.extra || t.raw || '')}</i>`).join(' ');
+
+    // Wzorzec chwytów z pierwszej zwrotki z chwytami „na końcu” (do powtarzania w kolejnych zwrotkach)
+    let pattern = null;
+    if (show && opts.repeatChords) {
+      for (const s of song.sections) {
+        if (s.type === 'verse' || s.type === 'plain') {
+          const ls = s.lines.filter(l => !l.comment);
+          if (ls.length && ls.some(l => l.trail) && !ls.some(l => l.parts.some(p => p.chord || p.chords))) { pattern = ls.map(l => l.trail); break; }
+        }
+      }
+    }
+
+    let html = '';
+    for (const s of song.sections) {
+      const cls = 'sec sec-' + s.type;
+      html += `<section class="${cls}">`;
+      if (s.label) html += `<div class="slabel">${esc(s.label)}</div>`;
+      const content = s.lines.filter(l => !l.comment);
+      const useRepeat = pattern && s.type !== 'chorus' && content.length === pattern.length && !content.some(l => l.trail || l.parts.some(p => p.chord || p.chords));
+      let ci = 0;
+      for (const l of s.lines) {
+        if (l.comment) { html += `<div class="ln cm" data-li="${l.li}">${esc(l.text)}</div>`; continue; }
+        const lab = l.label ? `<span class="lab">${esc(l.label)}</span>` : '';
+        const allCaps = /[A-ZĄĆĘŁŃÓŚŹŻ]{3}/.test(lineText(l)) && lineText(l) === lineText(l).toUpperCase();
+        const inline = show && l.parts.some(p => p.chord || p.chords || p.chordText);
+        let body = '';
+        if (inline) {
+          for (const p of l.parts) {
+            let ch = '';
+            if (p.chord) ch = `<b class="cn" data-ch="${esc(nameOf(p.chord))}">${esc(nameOf(p.chord))}</b>`;
+            else if (p.chords) ch = tokHtml(p.chords);
+            else if (p.chordText) ch = `<i class="cx">${esc(p.chordText)}</i>`;
+            // dzielimy tekst na wyrazy, żeby wiersz mógł się zawijać
+            const words = p.text.split(/(?<=\s)/);
+            const first = words.shift() || '';
+            body += `<span class="seg${ch ? '' : ' nc'}"><span class="ch">${ch || '&nbsp;'}</span><span class="tx">${esc(first) || '&nbsp;'}</span></span>`;
+            for (const w of words) body += `<span class="seg nc"><span class="ch">&nbsp;</span><span class="tx">${esc(w)}</span></span>`;
+          }
+          body = `<span class="inl">${body}</span>`;
+        } else {
+          body = `<span class="tx">${esc(lineText(l))}</span>`;
+        }
+        let trail = '';
+        if (show && l.trail) trail = `<span class="trail">${tokHtml(l.trail)}</span>`;
+        else if (show && useRepeat && pattern[ci]) trail = `<span class="trail rep">${tokHtml(pattern[ci])}</span>`;
+        html += `<div class="ln${allCaps ? ' all' : ''}${inline ? ' has-inl' : ''}" data-li="${l.li}">${lab}${body}${trail}</div>`;
+        ci++;
+      }
+      html += '</section>';
+    }
+    return { html, capo, shift, chordsUsed: used, hasChords: hasChords(song) };
+  }
+
+  // ---------- Diagramy chwytów ----------
+  // Struny od 6 (E dolne) do 1. -1 = nie grać.
+  const OPEN = {
+    '0:': ['x32010'], '0:7': ['x32310'], '0:maj7': ['x32000'], '0:add9': ['x32030'], '0:sus4': ['x33010'], '0:6': ['x32210'],
+    '2:': ['xx0232'], '2:m': ['xx0231'], '2:7': ['xx0212'], '2:m7': ['xx0211'], '2:maj7': ['xx0222'], '2:sus4': ['xx0233'], '2:sus2': ['xx0230'], '2:6': ['xx0202'], '2:m6': ['xx0201'], '2:9': ['xx0210'], '2:m9': ['xx0210'],
+    '4:': ['022100'], '4:m': ['022000'], '4:7': ['020100'], '4:m7': ['022030', '020000'], '4:maj7': ['021100'], '4:sus4': ['022200'], '4:6': ['022120'], '4:m6': ['022020'], '4:9': ['020102'],
+    '5:': ['xx3211'], '5:maj7': ['xx3210'], '5:6': ['xx3231'],
+    '7:': ['320003', '320033'], '7:7': ['320001'], '7:maj7': ['320002'], '7:6': ['320000'], '7:sus4': ['330013'],
+    '9:': ['x02220'], '9:m': ['x02210'], '9:7': ['x02020'], '9:m7': ['x02010'], '9:maj7': ['x02120'], '9:sus4': ['x02230'], '9:sus2': ['x02200'], '9:6': ['x02222'], '9:m6': ['x02212'], '9:9': ['x02423'], '9:add9': ['x02420'],
+    '11:7': ['x21202'], '11:m': ['xx4432'], '11:m7': ['x20202'],
+    '10:': ['xx3331'],
+  };
+  // Kształty przesuwne: E (pryma na 6. strunie) i A (pryma na 5. strunie)
+  const E_SHAPE = { '': [0, 2, 2, 1, 0, 0], 'm': [0, 2, 2, 0, 0, 0], '7': [0, 2, 0, 1, 0, 0], 'm7': [0, 2, 0, 0, 0, 0], 'maj7': [0, -1, 1, 1, 0, -1], 'sus4': [0, 2, 2, 2, 0, 0], 'm6': [0, -1, 1, 0, 2, 0], '9': [0, 2, 0, 1, 0, 2] };
+  const A_SHAPE = { '': [-1, 0, 2, 2, 2, 0], 'm': [-1, 0, 2, 2, 1, 0], '7': [-1, 0, 2, 0, 2, 0], 'm7': [-1, 0, 2, 0, 1, 0], 'maj7': [-1, 0, 2, 1, 2, 0], 'sus4': [-1, 0, 2, 2, 3, 0], 'sus2': [-1, 0, 2, 2, 0, 0], 'dim': [-1, 0, 1, 2, 1, -1], 'dim7': [-1, 0, 1, 2, 1, 2], '6': [-1, 0, 2, 2, 2, 2], 'm6': [-1, 0, 2, 2, 1, 2], 'aug': [-1, 0, 3, 2, 2, 1] };
+
+  function fretsFromString(s) { return s.split('').map(ch => ch === 'x' ? -1 : parseInt(ch, 10)); }
+
+  function qualKey(c) {
+    let q = c.qual;
+    if (q === '+9') q = 'add9';
+    if (q === 'add2') q = 'add9';
+    if (q === 'sus') q = 'sus4';
+    return (c.minor ? 'm' : '') + q;
+  }
+
+  /** Lista wariantów chwytu: [{frets, barre, base, level: 'łatwy'|'podstawowy'|'barré', name}] */
+  function voicings(c) {
+    const out = [];
+    const seen = new Set();
+    const push = (frets, level, barre) => {
+      const k = frets.join(',');
+      if (seen.has(k)) return;
+      seen.add(k);
+      const fretted = frets.filter(f => f > 0);
+      const max = fretted.length ? Math.max(...fretted) : 0;
+      const min = fretted.length ? Math.min(...fretted) : 0;
+      const base = max > 4 ? min : 1;
+      out.push({ frets, level, barre: barre || null, base });
+    };
+    let qk = qualKey(c);
+    const tryKeys = [qk];
+    if (/^(9|11|13)$/.test(c.qual)) tryKeys.push((c.minor ? 'm' : '') + '7');
+    const simple = (c.minor ? 'm' : '') + (/dim/.test(c.qual) ? 'dim' : '');
+    if (!tryKeys.includes(simple)) tryKeys.push(simple);
+    for (const key of tryKeys) {
+      const open = OPEN[c.root + ':' + key];
+      if (open) open.forEach(s => {
+        const fr = fretsFromString(s);
+        const hasBarre = s === 'xx3331';
+        push(fr, 'łatwy', hasBarre ? { fret: 3, from: 2, to: 4 } : null);
+      });
+      const eF = ((c.root - 4) % 12 + 12) % 12;
+      const aF = ((c.root - 9) % 12 + 12) % 12;
+      const eKey = key.replace(/^m(?=maj)/, '');
+      if (E_SHAPE[eKey]) {
+        const f = eF === 0 ? 12 : eF;
+        if (eF === 0 && OPEN[c.root + ':' + key]) { /* otwarty już jest */ } else
+          push(E_SHAPE[eKey].map(v => v < 0 ? -1 : v + f), 'barré', { fret: f, from: 0, to: 5 });
+      }
+      if (A_SHAPE[eKey]) {
+        const f = aF === 0 ? 12 : aF;
+        if (aF === 0 && OPEN[c.root + ':' + key]) { /* otwarty już jest */ } else
+          push(A_SHAPE[eKey].map(v => v < 0 ? -1 : v + f), 'barré', eKey === 'dim' || eKey === 'dim7' || eKey === 'aug' ? null : { fret: f, from: 1, to: 5 });
+      }
+      if (out.length) break;
+    }
+    // F-dur i h-moll: pełne barré jako wariant „podstawowy”, mały chwyt jako „łatwy”
+    const order = { 'łatwy': 0, 'podstawowy': 1, 'barré': 2 };
+    out.sort((a, b) => order[a.level] - order[b.level] || a.base - b.base);
+    const low = out.filter(v => v.base <= 9);
+    return low.length ? low : out;
+  }
+
+  function diagramSvg(v, opts) {
+    opts = opts || {};
+    const W = 84, H = 104, left = 14, top = 22, sx = 12, sy = 16, frets = 5;
+    const base = v.base || 1;
+    let s = `<svg class="diag" viewBox="0 0 ${W} ${H}" width="${opts.size || W}" height="${(opts.size || W) * H / W}" xmlns="http://www.w3.org/2000/svg">`;
+    // gryf
+    for (let i = 0; i < 6; i++) s += `<line x1="${left + i * sx}" y1="${top}" x2="${left + i * sx}" y2="${top + frets * sy}" stroke="currentColor" stroke-width="1"/>`;
+    for (let j = 0; j <= frets; j++) s += `<line x1="${left}" y1="${top + j * sy}" x2="${left + 5 * sx}" y2="${top + j * sy}" stroke="currentColor" stroke-width="${j === 0 && base === 1 ? 3 : 1}"/>`;
+    if (base > 1) s += `<text x="${left - 4}" y="${top + sy * 0.7}" font-size="10" text-anchor="end" fill="currentColor">${base}</text>`;
+    if (v.barre) {
+      const y = top + (v.barre.fret - base + 0.5) * sy;
+      s += `<rect x="${left + v.barre.from * sx - 5}" y="${y - 5}" width="${(v.barre.to - v.barre.from) * sx + 10}" height="10" rx="5" fill="currentColor"/>`;
+    }
+    v.frets.forEach((f, i) => {
+      const x = left + i * sx;
+      if (f < 0) s += `<text x="${x}" y="${top - 6}" font-size="10" text-anchor="middle" fill="currentColor">×</text>`;
+      else if (f === 0) s += `<circle cx="${x}" cy="${top - 9}" r="3.5" fill="none" stroke="currentColor"/>`;
+      else if (!(v.barre && f === v.barre.fret && i >= v.barre.from && i <= v.barre.to)) {
+        const y = top + (f - base + 0.5) * sy;
+        s += `<circle cx="${x}" cy="${y}" r="5" fill="currentColor"/>`;
+      }
+    });
+    s += '</svg>';
+    return s;
+  }
+
+  // ---------- Narzędzia ----------
+  function normalize(s) {
+    return String(s || '').toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9а-яіїєґ ]+/g, ' ');
+  }
+
+  function firstLyrics(song, n) {
+    const out = [];
+    for (const s of song.sections) for (const l of s.lines) { if (!l.comment) { out.push(lineText(l)); if (out.length >= (n || 1)) return out.join(' / '); } }
+    return out.join(' / ');
+  }
+
+  function slugify(s) { return normalize(s).trim().replace(/\s+/g, '-').slice(0, 60) || 'piesn'; }
+
+  const AI_PROMPT = `Przepisz pieśń z załączonego zdjęcia, zrzutu ekranu lub tekstu do formatu śpiewnika „Kolędujmy” (odmiana ChordPro). Zwróć WYŁĄCZNIE gotowy tekst w jednym bloku kodu, bez komentarzy.
+
+Zasady formatu:
+1. Nagłówek – każda dyrektywa w osobnym wierszu:
+{title: Tytuł pieśni}
+{subtitle: np. kraj, autor albo okres – opcjonalnie}
+{category: Kolęda | Adwent | Pastorałka | Boże Narodzenie | inna}
+{language: kod języka, np. pl, la, en, es, it, uk}
+{notation: pl}   ← „pl” jeśli chwyty są w zapisie polskim (małe litery = moll, H = h-dur, B = B-dur obniżone), „int” jeśli międzynarodowym (Am, B, Bb)
+{key: tonacja, np. G albo e}
+{capo: numer progu – tylko jeśli źródło każe użyć kapodastra}
+2. Zwrotki numeruj na początku pierwszego wiersza („1. ”, „2. ”…), refren zaczynaj od „Ref. ” albo otocz wierszami {start_of_chorus: Ref.} i {end_of_chorus}. Między zwrotkami i refrenem zostaw pusty wiersz.
+3. Chwyty:
+   • jeśli źródło ma chwyty NAD tekstem – wstaw je w nawiasach kwadratowych dokładnie przed sylabą, nad którą stoją, np. „[G]Wśród nocnej [D]ciszy”;
+   • jeśli źródło ma chwyty z PRAWEJ strony wiersza – dopisz je na końcu wiersza po pionowej kresce, oddzielone spacjami, np. „Wśród nocnej ciszy głos się rozchodzi | F C F”;
+   • nie zmieniaj tonacji ani nazw chwytów, nie dopisuj chwytów, których nie ma w źródle.
+4. Powtórzenia zapisuj w nawiasie na końcu wiersza, np. „(2x)”. Uwagi wykonawcze zapisuj jako {comment: treść}.
+5. Zachowaj oryginalną pisownię, interpunkcję i wielkość liter tekstu. Nie tłumacz i nie skracaj – przepisz wszystkie zwrotki.
+
+Przykład:
+{title: Przybieżeli do Betlejem}
+{category: Kolęda}
+{language: pl}
+{notation: pl}
+{key: C}
+
+1. Przybieżeli do Betlejem pasterze, | C
+Grając skocznie Dzieciąteczku na lirze. | C
+
+Ref. Chwała na wysokości, | C
+Chwała na wysokości, | d G
+A pokój na ziemi. | C G C`;
+
+  global.Kol = {
+    parseChord, chordName, tokenizeChords, parseSong, renderSong, voicings, diagramSvg, bestCapo,
+    allChords, hasChords, easyChord, normalize, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify,
+    PL_NAMES, INT_NAMES,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
