@@ -28,7 +28,7 @@
   /** Parsuje pojedynczy akord. notation: 'pl' (małe litery = moll, H, B=B♭) lub 'int' (Am, B, Bb). */
   function parseChord(tok, notation) {
     if (!tok) return null;
-    let t = tok.trim().replace(/^\(|\)$/g, '');
+    let t = tok.trim().replace(/^\(|\)$/g, '').replace(/^-+|-+$/g, '');
     if (!t) return null;
     let bass = null;
     const slash = t.indexOf('/');
@@ -42,6 +42,7 @@
     let rest = r.rest, minor = r.minor;
     if (/^(m(?!aj)|mi|min)/.test(rest)) { minor = true; rest = rest.replace(/^(min|mi|m)/, ''); }
     if (rest === '-' ) { minor = true; rest = ''; }
+    if (/^0$|^o$/.test(rest)) rest = 'dim'; // zapis polski: a0 = a zmniejszony
     if (!QUAL_RE.test(rest)) return null;
     let qual = rest.replace('°', 'dim').replace(/^\+$/, 'aug').replace(/^M7$/, 'maj7');
     if (qual === 'dim' || qual === 'dim7') minor = false;
