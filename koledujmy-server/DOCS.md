@@ -11,3 +11,8 @@ np. `https://koledujmy.twojadomena.pl` → `http://<adres HA>:8090`, **z obsług
 Ten adres wpisz w aplikacji: *Ustawienia → Adres serwera sesji globalnej*.
 
 Sprawdzenie działania: `https://…/health` zwraca `{"ok":true,…}`.
+
+## Śpiewnik w przeglądarce (iPhone)
+Pod adresem `https://…/app/` działa cały śpiewnik jako aplikacja internetowa (PWA).
+Na iPhonie: otwórz adres w Safari → *Udostępnij* → *Do ekranu początkowego*. Po pierwszym uruchomieniu działa bez internetu
+i aktualizuje się sama po aktualizacji dodatku.
