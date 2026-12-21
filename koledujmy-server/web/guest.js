@@ -73,7 +73,7 @@
       const prev = state;
       state = m; hostOnline = true;
       if (!opts.notation && m.notation) opts.notation = m.notation;
-      const changedSong = !prev || !prev.current || !m.current || prev.current.id !== m.current.id || prev.current.t !== m.current.t || prev.current.mode !== m.current.mode || prev.current.rep !== m.current.rep;
+      const changedSong = !prev || !prev.current || !m.current || prev.current.id !== m.current.id || prev.current.t !== m.current.t || prev.current.mode !== m.current.mode || prev.current.rep !== m.current.rep || prev.current.v !== m.current.v;
       if (changedSong && tab === 'now') { render(); window.scrollTo(0, 0); }
       else if (tab === 'queue' || tv) { if (changedSong || tab === 'queue') render(); else renderTvFoot(); }
       else renderBadges();
@@ -122,7 +122,7 @@
     }
     const s = byId[state.current.id];
     const mode = opts.chords ? (state.current.mode === 'hide' ? 'show' : state.current.mode || 'show') : 'hide';
-    const r = Kol.renderSong(s.song, { transpose: state.current.t || 0, notation: opts.notation || 'pl', chords: mode, repeatChords: state.current.rep !== false });
+    const r = Kol.renderSong(state.current.v && Kol.applyVariant ? Kol.applyVariant(s.song, 0) : s.song, { transpose: state.current.t || 0, notation: opts.notation || 'pl', chords: mode, repeatChords: state.current.rep !== false });
     const capo = opts.chords && mode === 'easy' && r.capo ? `<span class="capo">Kapodaster: ${r.capo}. próg</span>` : (opts.chords && s.song.capo && mode !== 'easy' ? `<span class="capo">Kapodaster: ${s.song.capo}. próg</span>` : '');
     return `<div class="song${mode === 'hide' ? ' no-chords' : ''}${tv ? ' tvcols' : ''}" id="songtext">
       <h2 style="font-family:'Noto Serif',Georgia,serif;margin:10px 0 2px;font-size:1.25em">${esc(s.song.title)}</h2>

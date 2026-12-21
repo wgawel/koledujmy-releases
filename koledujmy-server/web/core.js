@@ -144,7 +144,7 @@
   const LABEL_RE = /^((?:K\.\s*W\.|\d{1,2}[.)]|[IVX]{1,4}\.|Ref(?:ren)?\.?:?|Rit\.?:?|Refrain:?|Chorus:?|Ref\s*:|K\.|W\.|Solo:?|Wszyscy:?|Insieme:?)\s+)/i;
 
   function parseSong(text, extra) {
-    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], sections: [], abc: '', raw: text };
+    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], sections: [], abc: '', variants: [], raw: text };
     Object.assign(song, extra || {});
     const lines = String(text || '').replace(/\r/g, '').split('\n');
     let cur = null;
@@ -154,8 +154,16 @@
     const endSection = () => { cur = null; explicit = false; };
     const meta = {};
     let abc = null; // zapis nutowy ABC między {start_of_abc} a {end_of_abc}
+    let variant = null; // inny zestaw akordów (np. prostszy) między {start_of_variant: nazwa} a {end_of_variant}
     for (const rawLine of lines) {
       const line = rawLine.replace(/\s+$/, '');
+      if (variant !== null) {
+        if (/^\s*\{\s*(end_of_variant|eovar)\s*\}\s*$/i.test(line)) { if (variant.lines.length) song.variants.push(variant); variant = null; }
+        else if (line.trim() && !/^\s*[#{]/.test(line)) variant.lines.push(parseLine(line, song.notation));
+        continue;
+      }
+      const vm = /^\s*\{\s*(?:start_of_variant|sovar)\s*(?::\s*(.*?))?\s*\}\s*$/i.exec(line);
+      if (vm) { variant = { name: vm[1] || 'Prostsze akordy', lines: [] }; continue; }
       if (abc !== null) {
         if (/^\s*\{\s*(end_of_abc|eoa)\s*\}\s*$/i.test(line)) { song.abc = (song.abc ? song.abc + '\n\n' : '') + abc.join('\n'); abc = null; }
         else abc.push(rawLine);
@@ -378,6 +386,45 @@
 
   // ---------- Renderowanie ----------
   function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+
+  // Klucz porównania wierszy: sam tekst, bez interpunkcji i wielkości liter
+  function lineKey(l) { return lineText(l).toLowerCase().replace(/\(\s*\d+\s*x\s*\)|\(\s*x\s*\d+\s*\)/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
+
+  /** Zwraca kopię pieśni z akordami wariantu nr idx (pozostałe wiersze bez zmian). */
+  function applyVariant(song, idx) {
+    const v = song.variants && song.variants[idx];
+    if (!v) return song;
+    const keys = v.lines.map(lineKey);
+    const lineHas = l => !l.comment && (l.trail || l.parts.some(p => p.chord || p.chords));
+    const sig = l => JSON.stringify(allChords({ sections: [{ lines: [l] }] }).map(c => chordName(c, 'int', 0)));
+    const bySig = {}; // wiersze z tą samą melodią (te same akordy) dostają akordy wariantu przez sylaby
+    let ptr = 0;
+    const pass = l => {
+      if (!lineHas(l)) return l; // wiersze bez akordów dostaną je z powtarzanego wzoru
+      const k = lineKey(l);
+      let j = -1;
+      for (let i = ptr; i < keys.length; i++) if (keys[i] === k) { j = i; break; }
+      if (j < 0) j = keys.indexOf(k); // np. powtórzony refren
+      if (j < 0) return null;
+      if (j >= ptr) ptr = j + 1;
+      const vl = v.lines[j];
+      if (!bySig[sig(l)]) bySig[sig(l)] = vl;
+      return withChords(l, vl);
+    };
+    // akordy wiersza wariantu na tekście naszego wiersza (zachowuje np. „(2x)”)
+    const withChords = (l, vl) => {
+      if (vl.trail || !lineHas(vl)) return { ...l, parts: [{ text: lineText(l) }], trail: vl.trail || null };
+      const parts = mapLineChords(vl, l);
+      return parts ? { ...l, parts: parts.map(p => { const q = { ...p }; delete q.rep; return q; }), trail: null } : l;
+    };
+    const first = song.sections.map(s => s.lines.map(pass));
+    const sections = song.sections.map((s, i) => ({ ...s, lines: s.lines.map((l, j) => {
+      if (first[i][j]) return first[i][j];
+      const vl = bySig[sig(l)];
+      return vl ? withChords(l, vl) : l;
+    }) }));
+    return { ...song, sections };
+  }
 
   /**
    * opts: { transpose, notation ('pl'|'int'), chords ('show'|'hide'|'easy'), repeatChords (bool) }
@@ -683,7 +730,7 @@ Chwała na wysokości, | d G
 A pokój na ziemi. | C G C`;
 
   global.Kol = {
-    parseChord, chordName, tokenizeChords, parseSong, renderSong, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
+    parseChord, chordName, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
     allChords, hasChords, easyChord, normalize, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify,
     PL_NAMES, INT_NAMES,
   };

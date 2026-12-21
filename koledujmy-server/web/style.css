@@ -195,3 +195,7 @@ body.tv .tvcols .sec { break-inside: avoid; }
 .notes .abcout { min-height: 120px; padding: 0 6px; }
 .notes .abcout svg { display: block; }
 .notes .abctext { padding-top: 14px; border-top: 1px solid var(--line); margin-top: 12px; }
+/* Przełącznik wersji akordów (pełne / prostsze) */
+.varsw { display: inline-flex; background: var(--chip); border-radius: 16px; padding: 2px; margin: 0 0 10px; }
+.varsw button { border: 0; background: transparent; color: var(--fg2); padding: 4px 10px; border-radius: 14px; cursor: pointer; font: inherit; font-size: 13px; }
+.varsw button.on { background: var(--acc); color: var(--acc-fg); }
