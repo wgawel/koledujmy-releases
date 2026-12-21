@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kolędujmy – śpiewnik kolęd</title>
+<meta name="description" content="Śpiewnik kolęd z akordami, nutami i wspólnym śpiewaniem – na Androida, iPhone'a i do przeglądarki">
+<meta name="theme-color" content="#7a1520">
+<link rel="icon" type="image/png" href="/app/icon-192.png">
+<link rel="apple-touch-icon" href="/app/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<script>try { if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark'; } catch (e) {}</script>
+<style>
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .hero { text-align: center; padding: 36px 12px 8px; }
+  .hero img { width: 84px; height: 84px; border-radius: 20px; box-shadow: var(--shadow); }
+  .hero h1 { font-family: "Noto Serif", Georgia, serif; font-size: 32px; margin: 12px 0 4px; color: var(--acc); }
+  .hero p { color: var(--fg2); margin: 0 auto; max-width: 30em; }
+  .wrap { max-width: 560px; }
+  .card.main { border: 2px solid var(--acc); }
+  .card h2 small { font-family: system-ui, sans-serif; font-size: 13px; color: var(--fg2); font-weight: 400; margin-left: 6px; }
+  ol { margin: 8px 0 0; padding-left: 22px; color: var(--fg2); }
+  ol li { margin: 3px 0; }
+  .join { display: flex; gap: 8px; margin-top: 10px; }
+  .join input { flex: 1; min-width: 0; font: inherit; font-size: 18px; letter-spacing: .15em; text-transform: uppercase; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  .foot { text-align: center; color: var(--fg2); font-size: 13px; padding: 16px 12px 40px; }
+</style>
+</head>
+<body>
+<div class="hero">
+  <img src="/app/apple-touch-icon.png" alt="">
+  <h1>Kolędujmy</h1>
+  <p>Ponad 500 kolęd, pastorałek i pieśni adwentowych z akordami, nutami i transpozycją. Działa bez internetu. Śpiewajcie razem – goście widzą tekst na swoich telefonach.</p>
+</div>
+<div class="wrap" id="opts">
+  <div class="card" id="android">
+    <h2>Android</h2>
+    <p>Aplikacja do zainstalowania z pliku. Sama sprawdza i instaluje nowe wersje.</p>
+    <div class="btns"><a class="btn" href="/android">Pobierz aplikację (APK)</a></div>
+    <ol>
+      <li>Otwórz pobrany plik i zezwól przeglądarce na instalowanie aplikacji.</li>
+      <li>Jeśli Google Play Protect zapyta o aplikację, wybierz „Więcej szczegółów” → „Zainstaluj mimo to”. Aplikacja nie pochodzi ze Sklepu Play, stąd ostrzeżenie.</li>
+    </ol>
+  </div>
+  <div class="card" id="iphone">
+    <h2>iPhone i iPad</h2>
+    <p>Śpiewnik instaluje się jako aplikacja z ekranu początkowego – bez App Store.</p>
+    <div class="btns"><a class="btn" href="/app/">Otwórz śpiewnik</a></div>
+    <ol>
+      <li>Otwórz śpiewnik w <b>Safari</b>.</li>
+      <li>Stuknij <b>Udostępnij</b> (w iOS 26 pod przyciskiem <b>•••</b>).</li>
+      <li>Wybierz <b>Do ekranu początkowego</b> → <b>Dodaj</b>.</li>
+    </ol>
+  </div>
+  <div class="card" id="web">
+    <h2>Komputer i przeglądarka</h2>
+    <p>Cały śpiewnik w przeglądarce – na laptopie, tablecie albo telewizorze. W Chrome i Edge można go zainstalować jak aplikację (ikona w pasku adresu).</p>
+    <div class="btns"><a class="btn" href="/app/">Otwórz w przeglądarce</a></div>
+  </div>
+  <div class="card" id="guest">
+    <h2>Dołącz do wspólnego śpiewania</h2>
+    <p>Masz kod sesji od prowadzącego? Wpisz go (albo zeskanuj kod QR aparatem).</p>
+    <form class="join" action="/" method="get"><input name="r" placeholder="KOD" maxlength="12" autocomplete="off" autocapitalize="characters" required pattern="[A-Za-z0-9]{3,12}"><button class="btn">Dołącz</button></form>
+  </div>
+</div>
+<div class="foot">Kolędujmy</div>
+<script>
+  // Najpierw karta urządzenia, z którego ktoś wszedł
+  (function () {
+    var ua = navigator.userAgent;
+    var ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var first = ios ? 'iphone' : /Android/i.test(ua) ? 'android' : 'web';
+    var el = document.getElementById(first), box = document.getElementById('opts');
+    el.classList.add('main'); box.insertBefore(el, box.firstChild);
+    var h = el.querySelector('h2'); h.insertAdjacentHTML('beforeend', '<small>Twoje urządzenie</small>');
+  })();
+</script>
+</body>
+</html>

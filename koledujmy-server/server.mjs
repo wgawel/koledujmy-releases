@@ -19,7 +19,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
     let p = decodeURIComponent(url.pathname);
     if (p === '/app') { res.writeHead(301, { location: '/app/' }); res.end(); return; }
-    if (p === '/' || p.startsWith('/s/')) p = '/index.html';
+    if (p === '/android' || p === '/apk') return redirectApk(res);
+    if (p === '/' && !url.searchParams.get('r')) p = '/start.html'; // strona startowa: Android / iPhone / przeglądarka
+    else if (p === '/' || p.startsWith('/s/')) p = '/index.html';
     else if (p === '/app/') p = '/app/index.html'; // śpiewnik jako aplikacja internetowa (PWA, np. iPhone)
     const file = normalize(join(WEB_DIR, p));
     if (!file.startsWith(normalize(WEB_DIR))) { res.writeHead(403); res.end(); return; }
@@ -30,6 +32,23 @@ const server = http.createServer(async (req, res) => {
     res.end(body);
   } catch (e) { res.writeHead(500); res.end(); }
 });
+
+// Najnowsza stabilna wersja APK z repozytorium wydań (adres zapamiętany na 10 minut)
+const RELEASES = process.env.RELEASES_REPO || 'wgawel/koledujmy-releases';
+let apk = { url: '', at: 0 };
+async function redirectApk(res) {
+  const fallback = `https://github.com/${RELEASES}/releases/latest`;
+  if (!apk.url || Date.now() - apk.at > 600000) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${RELEASES}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'koledujmy-server' }, signal: AbortSignal.timeout(5000) });
+      const j = r.ok ? await r.json() : null;
+      const a = j && (j.assets || []).find(x => /\.apk$/i.test(x.name));
+      if (a) apk = { url: a.browser_download_url, at: Date.now() };
+    } catch (e) { /* zostaje poprzedni adres albo strona wydań */ }
+  }
+  res.writeHead(302, { location: apk.url || fallback, 'cache-control': 'no-store' });
+  res.end();
+}
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 server.on('upgrade', (req, socket, head) => {
