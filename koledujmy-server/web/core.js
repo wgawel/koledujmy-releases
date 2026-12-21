@@ -293,6 +293,80 @@
     return best;
   }
 
+  // ---------- Powtarzanie chwytów w kolejnych zwrotkach ----------
+  // Zwrotki bez chwytów dostają chwyty z pierwszej zwrotki (lub refrenu) z chwytami.
+  // Chwyty nad tekstem przenosimy według sylab: ten sam numer sylaby w wierszu.
+  const VOWELS = 'aąeęioóuyáéíóúàèìòùâêîôûäëïöüæøåаеёиоуыэюяіїє';
+  const isVowel = ch => !!ch && VOWELS.includes(ch.toLowerCase());
+  const isLetter = ch => !!ch && /\p{L}/u.test(ch);
+  function nuclei(text) {
+    const out = [];
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (!isVowel(c)) continue;
+      // polskie „i” przed samogłoską (nie, się, ciebie) nie tworzy sylaby
+      if (c.toLowerCase() === 'i' && isVowel(text[i + 1]) && i > 0 && isLetter(text[i - 1]) && !isVowel(text[i - 1])) continue;
+      // kolejne samogłoski „au”, „eu” traktujemy jak dwie sylaby, inne pary też (wystarczająco dobrze)
+      out.push(i);
+    }
+    return out;
+  }
+  function onsetOf(text, n, nucl) {
+    let pos = n;
+    const prevNuc = nucl.filter(x => x < n).pop();
+    // początek wyrazu?
+    let j = n;
+    while (j > 0 && isLetter(text[j - 1]) && (prevNuc === undefined || j - 1 > prevNuc)) j--;
+    if (j === 0 || !isLetter(text[j - 1])) return j; // pierwsza sylaba wyrazu – od początku wyrazu
+    if (text[pos - 1] && text[pos - 1].toLowerCase() === 'i' && !nucl.includes(pos - 1)) pos--;
+    if (pos - 1 > (prevNuc === undefined ? -1 : prevNuc) && isLetter(text[pos - 1])) pos--;
+    return pos;
+  }
+  function chordPositions(line) {
+    // [{pos, chord|chords}] w tekście wiersza wzorcowego
+    const res = []; let pos = 0;
+    for (const p of line.parts) {
+      if (p.chord || p.chords) res.push({ pos, chord: p.chord, chords: p.chords });
+      pos += p.text.length;
+    }
+    return { text: line.parts.map(p => p.text).join(''), chords: res };
+  }
+  function mapLineChords(patternLine, targetLine) {
+    const src = chordPositions(patternLine);
+    if (!src.chords.length) return null;
+    const sn = nuclei(src.text);
+    const text = targetLine.parts.map(p => p.text).join('');
+    const tn = nuclei(text);
+    const placed = [];
+    for (const c of src.chords) {
+      const k = sn.filter(x => x < c.pos).length;
+      // akord przed pierwszą literą wiersza = początek wiersza
+      const firstLetter = text.search(/\p{L}/u);
+      let at;
+      if (k === 0 && /^[^\p{L}]*$/u.test(src.text.slice(0, c.pos))) at = Math.max(0, firstLetter);
+      else if (k < tn.length) at = onsetOf(text, tn[k], tn);
+      else at = text.length;
+      placed.push({ at, toks: c.chord ? [{ chord: c.chord }] : c.chords });
+    }
+    placed.sort((a, b) => a.at - b.at);
+    const parts = []; let last = 0; let pending = null;
+    const flush = upto => { const t = text.slice(last, upto); if (pending || t) parts.push(Object.assign({ text: t, rep: true }, pending || {})); pending = null; last = upto; };
+    for (const pl of placed) {
+      if (pending && pl.at === last) { // ten sam punkt – łączymy chwyty
+        const toks = (pending.chord ? [{ chord: pending.chord }] : pending.chords || []).concat(pl.toks);
+        pending = { chords: toks };
+        continue;
+      }
+      flush(pl.at);
+      pending = pl.toks.length === 1 && pl.toks[0].chord ? { chord: pl.toks[0].chord } : { chords: pl.toks };
+    }
+    flush(text.length);
+    if (pending) parts.push(Object.assign({ text: '', rep: true }, pending));
+    return parts;
+  }
+  function sectionHasChords(s) { return s.lines.some(l => !l.comment && (l.trail || l.parts.some(p => p.chord || p.chords))); }
+  function groupOf(s) { return s.type === 'chorus' ? 'chorus' : s.type === 'bridge' ? 'bridge' : 'verse'; }
+
   // ---------- Renderowanie ----------
   function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
 
@@ -315,14 +389,12 @@
     };
     const tokHtml = toks => toks.map(t => t.chord ? `<b class="cn" data-ch="${esc(nameOf(t.chord))}">${esc(nameOf(t.chord))}</b>` : `<i class="cx">${esc(t.extra || t.raw || '')}</i>`).join(' ');
 
-    // Wzorzec chwytów z pierwszej zwrotki z chwytami „na końcu” (do powtarzania w kolejnych zwrotkach)
-    let pattern = null;
+    // Wzorce chwytów: pierwsza zwrotka / refren / bridge z chwytami (do powtarzania w kolejnych)
+    const patterns = {};
     if (show && opts.repeatChords) {
       for (const s of song.sections) {
-        if (s.type === 'verse' || s.type === 'plain') {
-          const ls = s.lines.filter(l => !l.comment);
-          if (ls.length && ls.some(l => l.trail) && !ls.some(l => l.parts.some(p => p.chord || p.chords))) { pattern = ls.map(l => l.trail); break; }
-        }
+        const g = groupOf(s);
+        if (!patterns[g] && sectionHasChords(s)) patterns[g] = s.lines.filter(l => !l.comment);
       }
     }
 
@@ -332,16 +404,20 @@
       html += `<section class="${cls}">`;
       if (s.label) html += `<div class="slabel">${esc(s.label)}</div>`;
       const content = s.lines.filter(l => !l.comment);
-      const useRepeat = pattern && s.type !== 'chorus' && content.length === pattern.length && !content.some(l => l.trail || l.parts.some(p => p.chord || p.chords));
+      const pat = patterns[groupOf(s)];
+      const useRepeat = pat && content.length && !sectionHasChords(s) && (content.length === pat.length || content.length % pat.length === 0 || pat.length % content.length === 0) ? pat : null;
       let ci = 0;
       for (const l of s.lines) {
         if (l.comment) { html += `<div class="ln cm" data-li="${l.li}">${esc(l.text)}</div>`; continue; }
         const lab = l.label ? `<span class="lab">${esc(l.label)}</span>` : '';
         const allCaps = /[A-ZĄĆĘŁŃÓŚŹŻ]{3}/.test(lineText(l)) && lineText(l) === lineText(l).toUpperCase();
-        const inline = show && l.parts.some(p => p.chord || p.chords || p.chordText);
+        const pl = useRepeat ? useRepeat[ci % useRepeat.length] : null;
+        const mapped = pl && pl.parts.some(p => p.chord || p.chords) ? mapLineChords(pl, l) : null;
+        const parts = mapped || l.parts;
+        const inline = show && parts.some(p => p.chord || p.chords || p.chordText);
         let body = '';
         if (inline) {
-          for (const p of l.parts) {
+          for (const p of parts) {
             let ch = '';
             if (p.chord) ch = `<b class="cn" data-ch="${esc(nameOf(p.chord))}">${esc(nameOf(p.chord))}</b>`;
             else if (p.chords) ch = tokHtml(p.chords);
@@ -349,7 +425,7 @@
             // dzielimy tekst na wyrazy, żeby wiersz mógł się zawijać
             const words = p.text.split(/(?<=\s)/);
             const first = words.shift() || '';
-            body += `<span class="seg${ch ? '' : ' nc'}"><span class="ch">${ch || '&nbsp;'}</span><span class="tx">${esc(first) || '&nbsp;'}</span></span>`;
+            body += `<span class="seg${ch ? '' : ' nc'}"><span class="ch${p.rep ? ' rep' : ''}">${ch || '&nbsp;'}</span><span class="tx">${esc(first) || '&nbsp;'}</span></span>`;
             for (const w of words) body += `<span class="seg nc"><span class="ch">&nbsp;</span><span class="tx">${esc(w)}</span></span>`;
           }
           body = `<span class="inl">${body}</span>`;
@@ -358,7 +434,7 @@
         }
         let trail = '';
         if (show && l.trail) trail = `<span class="trail">${tokHtml(l.trail)}</span>`;
-        else if (show && useRepeat && pattern[ci]) trail = `<span class="trail rep">${tokHtml(pattern[ci])}</span>`;
+        else if (show && pl && pl.trail) trail = `<span class="trail rep">${tokHtml(pl.trail)}</span>`;
         html += `<div class="ln${allCaps ? ' all' : ''}${inline ? ' has-inl' : ''}" data-li="${l.li}">${lab}${body}${trail}</div>`;
         ci++;
       }

@@ -74,7 +74,7 @@ main { padding: 0 0 120px; }
 .ln:not(.has-inl) { flex-wrap: nowrap; align-items: baseline; }
 .ln:not(.has-inl) > .tx { flex: 0 1 auto; min-width: 0; }
 .trail { margin-left: auto; flex: none; padding-left: .6em; font-size: .82em; white-space: nowrap; color: var(--chord); }
-.trail.rep { color: var(--rep); }
+.trail.rep, .seg .ch.rep, .seg .ch.rep .cn { color: var(--rep); }
 .cn { font-weight: 700; cursor: pointer; }
 .cx { color: var(--fg2); font-style: normal; font-weight: 400; }
 body.tv .ln.cur { background: rgba(224,177,74,.13); box-shadow: -10px 0 0 rgba(224,177,74,.13), 10px 0 0 rgba(224,177,74,.13); }
