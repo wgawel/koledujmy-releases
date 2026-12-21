@@ -144,7 +144,7 @@
   const LABEL_RE = /^((?:K\.\s*W\.|\d{1,2}[.)]|[IVX]{1,4}\.|Ref(?:ren)?\.?:?|Rit\.?:?|Refrain:?|Chorus:?|Ref\s*:|K\.|W\.|Solo:?|Wszyscy:?|Insieme:?)\s+)/i;
 
   function parseSong(text, extra) {
-    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, tags: [], sections: [], raw: text };
+    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], sections: [], raw: text };
     Object.assign(song, extra || {});
     const lines = String(text || '').replace(/\r/g, '').split('\n');
     let cur = null;
@@ -167,6 +167,8 @@
           case 'notation': song.notation = /int|en|us|eng/i.test(val) ? 'int' : 'pl'; break;
           case 'key': song.key = val; break;
           case 'capo': song.capo = parseInt(val, 10) || 0; break;
+          case 'time': case 'metrum': song.time = val; break;
+          case 'strum': case 'strumming': case 'bicie': { const k = val.indexOf('|'); song.strum = (k >= 0 ? val.slice(0, k) : val).trim(); song.strumNote = k >= 0 ? val.slice(k + 1).trim() : ''; break; }
           case 'tags': case 'tag': song.tags = val.split(/[,;]/).map(s => s.trim()).filter(Boolean); break;
           case 'artist': case 'composer': case 'lyricist': case 'author': meta[name] = val; break;
           case 'start_of_chorus': case 'soc': startSection('chorus', val || 'Ref.'); explicit = true; break;
@@ -447,6 +449,26 @@
     return { html, capo, shift, chordsUsed: used, hasChords: hasChords(song) };
   }
 
+  // ---------- Bicie (rytm gitary) ----------
+  // Zapis: grupy oddzielone spacją = kolejne miary taktu; D – w dół, U – w górę, - – pauza, X – stłumienie.
+  function strumHtml(strum, time) {
+    if (!strum) return '';
+    const groups = strum.trim().split(/\s+/);
+    const eighths = /\/8$/.test(time || '');
+    let n = 0, cells = '';
+    groups.forEach((g, gi) => {
+      [...g].forEach((ch, ci) => {
+        n++;
+        const sym = /d/i.test(ch) ? '↓' : /u/i.test(ch) ? '↑' : /x/i.test(ch) ? '✕' : '·';
+        const cls = /d/i.test(ch) ? 'dn' : /u/i.test(ch) ? 'up' : /x/i.test(ch) ? 'mx' : 'ps';
+        const cnt = eighths ? String(n) : (ci === 0 ? String(gi + 1) : 'i');
+        cells += `<span class="st ${cls}${ci === 0 ? ' beat' : ''}"><b>${sym}</b><i>${cnt}</i></span>`;
+      });
+      if (gi < groups.length - 1) cells += '<span class="sg"></span>';
+    });
+    return `<span class="strum" role="img" aria-label="Bicie: ${esc(strum.replace(/D/gi, 'dół ').replace(/U/gi, 'góra ').replace(/X/gi, 'stłumienie ').replace(/-/g, 'pauza '))}">${cells}</span>`;
+  }
+
   // ---------- Diagramy chwytów ----------
   // Struny od 6 (E dolne) do 1. -1 = nie grać.
   const OPEN = {
@@ -470,6 +492,7 @@
     if (q === '+9') q = 'add9';
     if (q === 'add2') q = 'add9';
     if (q === 'sus') q = 'sus4';
+    if (q === '7+') q = 'maj7';
     return (c.minor ? 'm' : '') + q;
   }
 
@@ -521,14 +544,71 @@
     return low.length ? low : out;
   }
 
+  // ---------- Ukulele (strój G C E A) ----------
+  const UKE_TUNING = [7, 0, 4, 9];
+  const INTERVALS = {
+    '': [[0, 4, 7], []], 'm': [[0, 3, 7], []], '7': [[0, 4, 10], [7]], 'm7': [[0, 3, 10], [7]], 'maj7': [[0, 4, 11], [7]], 'mmaj7': [[0, 3, 11], [7]],
+    '6': [[0, 4, 9], [7]], 'm6': [[0, 3, 9], [7]], 'sus4': [[0, 5, 7], []], 'sus2': [[0, 2, 7], []], 'add9': [[0, 4, 2], [7]], 'madd9': [[0, 3, 2], [7]],
+    '9': [[0, 4, 10, 2], []], 'm9': [[0, 3, 10, 2], []], 'dim': [[0, 3, 6], [9]], 'dim7': [[0, 3, 6, 9], []], 'aug': [[0, 4, 8], []], 'm7b5': [[0, 3, 6, 10], []],
+    '7sus4': [[0, 5, 10], [7]], '11': [[0, 4, 10, 5], []], '13': [[0, 4, 10, 9], []],
+  };
+  const ukeCache = new Map();
+  /** Warianty chwytu na ukulele: szukamy układów palców w obrębie 4 progów. */
+  function ukeVoicings(c) {
+    let key = qualKey(c);
+    if (!INTERVALS[key]) key = /dim/.test(c.qual) ? 'dim' : c.minor ? 'm' : '';
+    const ck = c.root + ':' + key;
+    if (ukeCache.has(ck)) return ukeCache.get(ck);
+    const [req, opt] = INTERVALS[key];
+    const need = req.map(i => (c.root + i) % 12), may = opt.map(i => (c.root + i) % 12);
+    const ok = new Set(need.concat(may));
+    const cands = [];
+    for (let a = 0; a <= 12; a++) for (let b = 0; b <= 12; b++) for (let d = 0; d <= 12; d++) for (let e = 0; e <= 12; e++) {
+      const fr = [a, b, d, e];
+      const fretted = fr.filter(f => f > 0);
+      const max = fretted.length ? Math.max(...fretted) : 0, min = fretted.length ? Math.min(...fretted) : 0;
+      if (max - min > 3) continue;
+      const notes = fr.map((f, i) => (UKE_TUNING[i] + f) % 12);
+      if (!notes.every(n => ok.has(n))) continue;
+      if (!need.every(n => notes.includes(n))) continue;
+      // liczba palców (barré liczy się jako jeden)
+      const cnt = {}; fretted.forEach(f => cnt[f] = (cnt[f] || 0) + 1);
+      let fingers = fretted.length;
+      if (min > 0 && cnt[min] >= 2) fingers -= cnt[min] - 1;
+      if (fingers > 4) continue;
+      let score = max * 2 + fretted.reduce((x, y) => x + y, 0) * 0.5 + fingers * 0.6 + (max - min) * 0.8;
+      cands.push({ fr, score, min, max, cnt });
+    }
+    cands.sort((x, y) => x.score - y.score);
+    const out = [];
+    for (const v of cands) {
+      // nie pokazujemy dwóch wariantów w tej samej pozycji
+      if (out.some(o => Math.abs(o.posMin - (v.min || 0)) <= 1 && Math.abs(o.posMax - v.max) <= 1)) continue;
+      const base = v.max > 4 ? v.min : 1;
+      let barre = null;
+      if (v.min > 0 && v.cnt[v.min] >= 2 && v.fr.filter(f => f > 0).length === 4) {
+        const idx = v.fr.map((f, i) => f === v.min ? i : -1).filter(i => i >= 0);
+        const contiguous = idx.every((x, k) => k === 0 || x === idx[k - 1] + 1);
+        if (idx.includes(3) || (contiguous && idx.length >= 3)) barre = { fret: v.min, from: idx[0], to: 3 };
+        if (barre && v.fr.slice(idx[0]).some(f => f < v.min)) barre = null;
+      }
+      out.push({ frets: v.fr, base, barre, level: v.max <= 3 ? 'łatwy' : v.max <= 5 ? 'podstawowy' : 'wyżej', posMin: v.min || 0, posMax: v.max });
+      if (out.length >= 3) break;
+    }
+    ukeCache.set(ck, out);
+    return out;
+  }
+
   function diagramSvg(v, opts) {
     opts = opts || {};
-    const W = 84, H = 104, left = 14, top = 22, sx = 12, sy = 16, frets = 5;
+    const strings = v.frets.length;
+    const sx = strings === 4 ? 16 : 12;
+    const W = 84, H = 104, left = strings === 4 ? 18 : 14, top = 22, sy = 16, frets = 5;
     const base = v.base || 1;
     let s = `<svg class="diag" viewBox="0 0 ${W} ${H}" width="${opts.size || W}" height="${(opts.size || W) * H / W}" xmlns="http://www.w3.org/2000/svg">`;
     // gryf
-    for (let i = 0; i < 6; i++) s += `<line x1="${left + i * sx}" y1="${top}" x2="${left + i * sx}" y2="${top + frets * sy}" stroke="currentColor" stroke-width="1"/>`;
-    for (let j = 0; j <= frets; j++) s += `<line x1="${left}" y1="${top + j * sy}" x2="${left + 5 * sx}" y2="${top + j * sy}" stroke="currentColor" stroke-width="${j === 0 && base === 1 ? 3 : 1}"/>`;
+    for (let i = 0; i < strings; i++) s += `<line x1="${left + i * sx}" y1="${top}" x2="${left + i * sx}" y2="${top + frets * sy}" stroke="currentColor" stroke-width="1"/>`;
+    for (let j = 0; j <= frets; j++) s += `<line x1="${left}" y1="${top + j * sy}" x2="${left + (strings - 1) * sx}" y2="${top + j * sy}" stroke="currentColor" stroke-width="${j === 0 && base === 1 ? 3 : 1}"/>`;
     if (base > 1) s += `<text x="${left - 4}" y="${top + sy * 0.7}" font-size="10" text-anchor="end" fill="currentColor">${base}</text>`;
     if (v.barre) {
       const y = top + (v.barre.fret - base + 0.5) * sy;
@@ -571,6 +651,8 @@ Zasady formatu:
 {notation: pl}   ← „pl” jeśli chwyty są w zapisie polskim (małe litery = moll, H = h-dur, B = B-dur obniżone), „int” jeśli międzynarodowym (Am, B, Bb)
 {key: tonacja, np. G albo e}
 {capo: numer progu – tylko jeśli źródło każe użyć kapodastra}
+{time: metrum, np. 3/4 – tylko jeśli źródło je podaje}
+{bicie: np. D DU DU – tylko jeśli źródło opisuje bicie; D = w dół, U = w górę, - = pauza, spacja oddziela miary taktu; po „|” można dodać krótką uwagę}
 2. Zwrotki numeruj na początku pierwszego wiersza („1. ”, „2. ”…), refren zaczynaj od „Ref. ” albo otocz wierszami {start_of_chorus: Ref.} i {end_of_chorus}. Między zwrotkami i refrenem zostaw pusty wiersz.
 3. Chwyty:
    • jeśli źródło ma chwyty NAD tekstem – wstaw je w nawiasach kwadratowych dokładnie przed sylabą, nad którą stoją, np. „[G]Wśród nocnej [D]ciszy”;
@@ -594,7 +676,7 @@ Chwała na wysokości, | d G
 A pokój na ziemi. | C G C`;
 
   global.Kol = {
-    parseChord, chordName, tokenizeChords, parseSong, renderSong, voicings, diagramSvg, bestCapo,
+    parseChord, chordName, tokenizeChords, parseSong, renderSong, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
     allChords, hasChords, easyChord, normalize, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify,
     PL_NAMES, INT_NAMES,
   };

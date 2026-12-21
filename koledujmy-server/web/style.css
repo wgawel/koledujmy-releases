@@ -92,6 +92,8 @@ body.tv .ln.cur { background: rgba(224,177,74,.13); box-shadow: -10px 0 0 rgba(2
 .chordbox { flex: none; text-align: center; background: var(--card); border-radius: 10px; padding: 4px 6px; cursor: pointer; border: 1px solid var(--line); }
 .chordbox .nm { font-weight: 700; color: var(--chord); font-size: 14px; }
 .chordbox .lv { font-size: 10px; color: var(--fg2); }
+.chordbar .instr { flex: none; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; border: 1px dashed var(--line); background: transparent; color: var(--fg); border-radius: 10px; padding: 4px 10px; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
+.chordbar .instr small { font-weight: 400; font-size: 10px; color: var(--fg2); }
 .speed { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; }
 .speed input { flex: 1; accent-color: var(--acc); min-width: 60px; height: 32px; }
 .speed .ib.sp { width: 44px; height: 44px; background: var(--card); }
@@ -165,3 +167,15 @@ body.tv .tvcols .sec { break-inside: avoid; }
   .song.wide { column-count: 2; column-gap: 48px; }
   .song.wide .sec { break-inside: avoid; }
 }
+
+.strumbox { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); font: inherit; text-align: left; cursor: pointer; max-width: 100%; }
+.strumbox .lbl { font-size: 12px; font-weight: 600; color: var(--fg2); }
+.strumbox .note { flex-basis: 100%; font-size: 12px; color: var(--fg2); }
+.strum { display: inline-flex; align-items: flex-end; gap: 2px; }
+.strum .st { display: inline-flex; flex-direction: column; align-items: center; min-width: 16px; line-height: 1.1; }
+.strum .st b { font-size: 18px; color: var(--chord); }
+.strum .st.up b { font-size: 15px; opacity: .8; }
+.strum .st.ps b { color: var(--fg2); }
+.strum .st i { font-style: normal; font-size: 10px; color: var(--fg2); }
+.strum .st.beat i { font-weight: 700; color: var(--fg); }
+.strum .sg { width: 6px; }
