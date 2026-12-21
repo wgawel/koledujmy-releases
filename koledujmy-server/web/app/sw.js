@@ -1,5 +1,5 @@
 /* Kolędujmy – service worker wersji internetowej: praca bez internetu i aktualizacje. */
-const VERSION = '1.0.38-test-76d18a8';
+const VERSION = '1.0.39-test-73b8add';
 const CACHE = 'koledujmy-app-' + VERSION;
 const FILES = ['./', 'style.css', 'qrcode.js', 'core.js', 'songs.js', 'app.js', 'abcjs.min.js',
   'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];

@@ -864,10 +864,10 @@
         <div class="btns"><button class="btn sec2 sm" id="s-notesdl">Pobierz wszystkie nuty</button><span id="notesdl" class="d"></span></div></div>
       <div class="card"><h2>Wspólne śpiewanie</h2>
         <label class="f">Twoje imię (widzą je goście)</label><input type="text" id="set-host" value="${esc(settings.hostName)}"></div>
-      <div class="card"><h2>Aktualizacje</h2>
+      ${native.has ? `<div class="card"><h2>Aktualizacje</h2>
         <div class="setrow"><div>Wersja<div class="d">${esc(info.version)}${info.channel === 'test' ? ' (testowa)' : ''}</div></div></div>
         <div class="setrow"><div>Kanał<div class="d">testowe = każda zmiana, stabilne = wydania</div></div>${seg('channel', [['stable', 'Stabilne'], ['test', 'Testowe']])}</div>
-        <div id="upd">${updateHtml()}</div></div>
+        <div id="upd">${updateHtml()}</div></div>` : ''}
       <div class="card"><h2>Pieśni</h2>
         <div class="setrow"><div>Wersja pieśni<div class="d">${songsInfo()}</div></div></div>
         <div class="setrow"><div>Aktualizuj pieśni automatycznie<div class="d">nowe i poprawione pieśni bez instalowania nowej wersji aplikacji</div></div>${sw('autoSongs')}</div>
