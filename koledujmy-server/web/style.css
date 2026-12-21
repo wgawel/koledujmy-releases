@@ -191,3 +191,7 @@ body.tv .tvcols .sec { break-inside: avoid; }
 :root[data-theme="dark"] .notes .npage { background: #111; }
 :root[data-theme="dark"] .notes .npage img { filter: invert(.88) hue-rotate(180deg); }
 #notesdl { align-self: center; color: var(--fg2); font-size: 13px; }
+.notes.abc { overflow-x: hidden; padding-top: 4px; }
+.notes .abcout { min-height: 120px; padding: 0 6px; }
+.notes .abcout svg { display: block; }
+.notes .abctext { padding-top: 14px; border-top: 1px solid var(--line); margin-top: 12px; }

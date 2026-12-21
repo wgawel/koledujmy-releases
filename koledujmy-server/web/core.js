@@ -144,7 +144,7 @@
   const LABEL_RE = /^((?:K\.\s*W\.|\d{1,2}[.)]|[IVX]{1,4}\.|Ref(?:ren)?\.?:?|Rit\.?:?|Refrain:?|Chorus:?|Ref\s*:|K\.|W\.|Solo:?|Wszyscy:?|Insieme:?)\s+)/i;
 
   function parseSong(text, extra) {
-    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], sections: [], raw: text };
+    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], sections: [], abc: '', raw: text };
     Object.assign(song, extra || {});
     const lines = String(text || '').replace(/\r/g, '').split('\n');
     let cur = null;
@@ -153,8 +153,15 @@
     const startSection = (type, label) => { cur = { type, label: label || '', lines: [] }; song.sections.push(cur); };
     const endSection = () => { cur = null; explicit = false; };
     const meta = {};
+    let abc = null; // zapis nutowy ABC między {start_of_abc} a {end_of_abc}
     for (const rawLine of lines) {
       const line = rawLine.replace(/\s+$/, '');
+      if (abc !== null) {
+        if (/^\s*\{\s*(end_of_abc|eoa)\s*\}\s*$/i.test(line)) { song.abc = (song.abc ? song.abc + '\n\n' : '') + abc.join('\n'); abc = null; }
+        else abc.push(rawLine);
+        continue;
+      }
+      if (/^\s*\{\s*(start_of_abc|soa)\s*(:[^}]*)?\}\s*$/i.test(line)) { abc = []; continue; }
       const d = /^\s*\{\s*([a-zA-Z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/.exec(line);
       if (d) {
         const name = d[1].toLowerCase(), val = (d[2] || '').trim();
