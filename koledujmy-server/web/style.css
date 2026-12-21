@@ -63,10 +63,12 @@ main { padding: 0 0 120px; }
 .slabel { font-size: .72em; color: var(--acc); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
 .ln { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: .9em; line-height: 1.35; padding: 1px 0; border-radius: 6px; scroll-margin-top: 30vh; }
 .ln .lab { font-weight: 700; color: var(--acc); margin-right: -.5em; flex: none; }
-.ln.has-inl .lab { align-self: flex-end; }
+.ln.has-inl .lab { align-self: flex-start; padding-top: calc(.82em * 1.15); }
 .ln.all .tx { font-weight: 600; }
 .ln.cm { font-style: italic; color: var(--fg2); font-size: .85em; }
 .inl { display: inline; }
+.ln.has-inl > .inl { flex: 1 1 0; min-width: 0; }
+.wd { display: inline-flex; white-space: nowrap; vertical-align: bottom; }
 .seg { display: inline-flex; flex-direction: column; vertical-align: bottom; }
 .seg .ch { font-weight: 700; color: var(--chord); font-size: .82em; line-height: 1.15; white-space: pre; padding-right: .35em; min-height: 1.15em; }
 .seg .tx { white-space: pre; }

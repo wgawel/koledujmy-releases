@@ -417,6 +417,7 @@
         const inline = show && parts.some(p => p.chord || p.chords || p.chordText);
         let body = '';
         if (inline) {
+          const segs = [];
           for (const p of parts) {
             let ch = '';
             if (p.chord) ch = `<b class="cn" data-ch="${esc(nameOf(p.chord))}">${esc(nameOf(p.chord))}</b>`;
@@ -425,9 +426,12 @@
             // dzielimy tekst na wyrazy, żeby wiersz mógł się zawijać
             const words = p.text.split(/(?<=\s)/);
             const first = words.shift() || '';
-            body += `<span class="seg${ch ? '' : ' nc'}"><span class="ch${p.rep ? ' rep' : ''}">${ch || '&nbsp;'}</span><span class="tx">${esc(first) || '&nbsp;'}</span></span>`;
-            for (const w of words) body += `<span class="seg nc"><span class="ch">&nbsp;</span><span class="tx">${esc(w)}</span></span>`;
+            segs.push({ h: `<span class="seg${ch ? '' : ' nc'}"><span class="ch${p.rep ? ' rep' : ''}">${ch || '&nbsp;'}</span><span class="tx">${esc(first) || '&nbsp;'}</span></span>`, sp: !first || /\s$/.test(first) || (!words.length && !first) });
+            for (const w of words) segs.push({ h: `<span class="seg nc"><span class="ch">&nbsp;</span><span class="tx">${esc(w)}</span></span>`, sp: /\s$/.test(w) });
           }
+          // segmenty jednego wyrazu (akord w środku słowa) nie mogą się rozdzielić przy zawijaniu
+          let word = '';
+          segs.forEach((sg, i) => { word += sg.h; if (sg.sp || i === segs.length - 1) { body += word.includes('</span></span><span class="seg') ? `<span class="wd">${word}</span>` : word; word = ''; } });
           body = `<span class="inl">${body}</span>`;
         } else {
           body = `<span class="tx">${esc(lineText(l))}</span>`;
