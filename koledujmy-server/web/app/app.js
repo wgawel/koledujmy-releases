@@ -47,6 +47,8 @@
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
   const saveSettings = () => store.set('settings', settings);
   let favs = new Set(store.get('favs', []));
+  let printList = store.get('printList', []);
+  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, newPage: false, title: '' }, store.get('printOpts', {}));
   let userSongs = store.get('userSongs', {}); // id -> cho
   let songPrefs = store.get('songPrefs', {}); // id -> {t, s, c}
 
@@ -123,6 +125,8 @@
     share: 'M12 2.5 7.5 7l1.41 1.41L11 6.33V15h2V6.33l2.09 2.08L16.5 7 12 2.5zM6 10v10.5c0 .83.67 1.5 1.5 1.5h9c.83 0 1.5-.67 1.5-1.5V10h-3v2h1v8H8v-8h1v-2H6z',
     queue: 'M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z',
     up: 'M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z',
+    down: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z',
+    print: 'M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z',
     note: 'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
   };
   const icon = (n, extra) => `<svg viewBox="0 0 24 24" ${extra && extra.includes('fill=') ? '' : 'fill="currentColor"'} ${extra || ''}><path d="${P[n]}"/></svg>`;
@@ -193,6 +197,7 @@
     else if (view.name === 'session') app.innerHTML = renderSession();
     else if (view.name === 'add') app.innerHTML = renderAdd();
     else if (view.name === 'settings') app.innerHTML = renderSettings();
+    else if (view.name === 'print') app.innerHTML = renderPrint();
     else if (view.name === 'tuner') app.innerHTML = `<div class="top"><button class="ib" data-back aria-label="Wstecz">${icon('back')}</button><h1>Stroik<small>gitara · ukulele · skrzypce</small></h1></div><div id="tuner"></div>`;
     bind();
     renderBanner();
@@ -241,6 +246,7 @@
     return `<div class="top"><h1><span class="brand">Kolędujmy</span><small>${songs.length} pieśni${Session.active ? ' · sesja: ' + Session.guestCount + ' os.' : ''}</small></h1>
       <button class="ib${Session.active ? ' on' : ''}" data-go="session" aria-label="Wspólne śpiewanie">${icon('group')}${Session.pending() ? `<span class="badge">${Session.pending()}</span>` : ''}</button>
       <button class="ib" data-go="tuner" aria-label="Stroik">${icon('tuner')}</button>
+      <button class="ib" data-go="print" aria-label="Drukuj śpiewnik">${icon('print')}${printList.length ? `<span class="badge">${printList.length}</span>` : ''}</button>
       <button class="ib" data-go="add" aria-label="Dodaj pieśń">${icon('add')}</button>
       <button class="ib" data-go="settings" aria-label="Ustawienia">${icon('settings')}</button></div>
       <main><div class="wrap">
@@ -467,7 +473,14 @@
       <button class="btn sec2" id="m-edit">${s.src === 'u' ? 'Edytuj' : 'Edytuj (własna kopia)'}</button>
       ${s.modified ? '<button class="btn sec2" id="m-restore">Przywróć oryginał</button>' : ''}
       <button class="btn sec2" id="m-copy">Kopiuj tekst z akordami</button>
+      <button class="btn sec2" id="m-print">${printList.includes(s.id) ? 'Usuń ze śpiewnika do druku' : 'Dodaj do śpiewnika do druku'}</button>
       </div>`, el => {
+      el.querySelector('#m-print').addEventListener('click', () => {
+        const i = printList.indexOf(s.id);
+        if (i >= 0) printList.splice(i, 1); else printList.push(s.id);
+        savePrint(); closeSheet();
+        toast(i >= 0 ? 'Usunięto z wydruku' : `Dodano do wydruku (${printList.length})`);
+      });
       el.querySelector('#m-rep').addEventListener('click', e => {
         settings.repeatChords = !settings.repeatChords; saveSettings(); e.currentTarget.classList.toggle('on', settings.repeatChords);
         if (Session.active && Session.current) { Session.current.rep = settings.repeatChords; Session.sendState(); }
@@ -946,6 +959,7 @@
     if (view.name === 'session') bindSession();
     if (view.name === 'add') bindAdd();
     if (view.name === 'settings') bindSettings();
+    if (view.name === 'print') bindPrint();
     if (view.name === 'tuner') KolTuner.mount($('#tuner'), {
       notation: settings.notation, load: () => store.get('tuner', null), save: v => store.set('tuner', v),
       openSettings: native.has ? () => native.call('openAppSettings') : null,
@@ -1067,6 +1081,103 @@
     $('#s-songs')?.addEventListener('click', () => checkSongs(true));
     $('#set-host').onchange = e => { settings.hostName = e.target.value.trim() || 'Prowadzący'; saveSettings(); Session.sendState(); };
     bindUpdate();
+  }
+
+  // ---------- Śpiewnik do druku (PDF) ----------
+  function renderPrint() {
+    printList = printList.filter(id => byId[id]);
+    const o = printOpts;
+    const pseg = (key, opts) => `<div class="seg-ctl">${opts.map(([v, n]) => `<button data-pset="${key}" data-val="${v}" class="${o[key] === v ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+    const psw = key => `<button class="switch${o[key] ? ' on' : ''}" data-ptoggle="${key}"></button>`;
+    const rows = printList.map((id, i) => `<li class="pitem"><span class="pn">${i + 1}.</span><span class="pt">${esc(byId[id].song.title)}${prefs(id).t ? ` <small>(transp. ${prefs(id).t > 0 ? '+' : ''}${prefs(id).t})</small>` : ''}</span>
+      <button class="ib" data-pmove="${i}:-1" aria-label="W górę"${i ? '' : ' disabled'}>${icon('up')}</button><button class="ib" data-pmove="${i}:1" aria-label="W dół"${i < printList.length - 1 ? '' : ' disabled'}>${icon('down')}</button><button class="ib" data-prm="${i}" aria-label="Usuń">${icon('close')}</button></li>`).join('');
+    return `<div class="top"><button class="ib" data-back aria-label="Wstecz">${icon('back')}</button><h1>Śpiewnik do druku<small>PDF albo prosto na drukarkę</small></h1></div>
+      <main><div class="wrap">
+      <div class="card"><h2>Pieśni (${printList.length})</h2>
+        ${printList.length ? `<ul class="list plist">${rows}</ul>` : '<p class="d">Stuknij „Dodaj pieśni” albo dodaj pieśń z menu ⋮ przy jej tekście.</p>'}
+        <div class="btns"><button class="btn" id="p-add">${icon('plus', 'width="18" height="18"')} Dodaj pieśni</button>
+        ${favs.size ? `<button class="btn sec2" id="p-favs">Dodaj ulubione</button>` : ''}
+        ${printList.length > 1 ? '<button class="btn sec2" id="p-sort">Alfabetycznie</button>' : ''}
+        ${printList.length ? '<button class="btn sec2" id="p-clear">Wyczyść</button>' : ''}</div></div>
+      <div class="card"><h2>Układ</h2>
+        <div class="setrow"><div>Format strony<div class="d">A5 to połowa kartki A4 – wygodny zeszyt; tekst dobrany tak, by był czytelny</div></div>${pseg('format', [['a5', 'A5'], ['a4', 'A4']])}</div>
+        <div class="setrow"><div>Spis treści</div>${psw('toc')}</div>
+        <div class="setrow"><div>Akordy<div class="d">w stroju i wersji ustawionej przy pieśni</div></div>${psw('chords')}</div>
+        <div class="setrow"><div>Każda pieśń od nowej strony<div class="d">wyłączone: krótkie pieśni dzielą stronę</div></div>${psw('newPage')}</div>
+        <div class="setrow"><div style="flex:1">Tytuł na pierwszej stronie<input id="p-title" type="text" value="${esc(o.title)}" placeholder="np. Kolędy – Wigilia 2026" style="margin-top:6px;width:100%"></div></div>
+        <p class="d" style="margin:8px 0 0">Każda pieśń mieści się na jednej stronie: dłuższe dostają mniejszą czcionkę albo dwa łamy, ale nie mniejszą niż czytelna. Tylko bardzo długie przechodzą na kolejną stronę.</p></div>
+      <div class="btns" style="margin:4px 0 24px"><button class="btn" id="p-go"${printList.length ? '' : ' disabled'}>${icon('print', 'width="18" height="18"')} Utwórz PDF / drukuj</button></div>
+      </div></main>`;
+  }
+  function bindPrint() {
+    const re = () => keepScroll(render);
+    $$('[data-pset]').forEach(b => b.onclick = () => { printOpts[b.dataset.pset] = b.dataset.val; savePrint(); re(); });
+    $$('[data-ptoggle]').forEach(b => b.onclick = () => { printOpts[b.dataset.ptoggle] = !printOpts[b.dataset.ptoggle]; savePrint(); b.classList.toggle('on', printOpts[b.dataset.ptoggle]); });
+    $$('[data-pmove]').forEach(b => b.onclick = () => { const [i, d] = b.dataset.pmove.split(':').map(Number); const j = i + d; if (j < 0 || j >= printList.length) return; [printList[i], printList[j]] = [printList[j], printList[i]]; savePrint(); re(); });
+    $$('[data-prm]').forEach(b => b.onclick = () => { printList.splice(+b.dataset.prm, 1); savePrint(); re(); });
+    $('#p-add').onclick = pickSongs;
+    $('#p-favs')?.addEventListener('click', () => { const before = printList.length; songs.forEach(s => { if (favs.has(s.id) && !printList.includes(s.id)) printList.push(s.id); }); savePrint(); re(); toast(`Dodano ${printList.length - before}`); });
+    $('#p-sort')?.addEventListener('click', () => { printList.sort((a, b) => byId[a].song.title.localeCompare(byId[b].song.title, 'pl')); savePrint(); re(); });
+    $('#p-clear')?.addEventListener('click', () => confirmSheet('Usunąć wszystkie pieśni z wydruku?', () => { printList = []; savePrint(); re(); }));
+    $('#p-title').onchange = e => { printOpts.title = e.target.value.trim(); savePrint(); };
+    $('#p-go').onclick = makePrint;
+  }
+  function savePrint() { store.set('printList', printList); store.set('printOpts', printOpts); }
+  function pickSongs() {
+    sheet(`<h2>Dodaj pieśni</h2>
+      <div class="search" style="margin-top:0">${icon('search', 'width="20" height="20" style="opacity:.6"')}<input id="pk-q" type="search" placeholder="Szukaj…" autocomplete="off"></div>
+      <ul class="list pklist" id="pk-list"></ul>
+      <div class="btns" style="position:sticky;bottom:0;background:var(--card);padding-top:8px"><button class="btn" id="pk-done">Gotowe</button></div>`, el => {
+      const list = el.querySelector('#pk-list'), q = el.querySelector('#pk-q');
+      const draw = () => {
+        const words = Kol.normalize(q.value).trim().split(/\s+/).filter(Boolean);
+        list.innerHTML = songs.filter(s => words.every(w => s.search.includes(w))).map(s =>
+          `<li class="pkrow${printList.includes(s.id) ? ' on' : ''}" data-pk="${esc(s.id)}"><span class="ck"></span><span class="pt">${esc(s.song.title)}</span></li>`).join('');
+      };
+      list.onclick = e => {
+        const li = e.target.closest('[data-pk]'); if (!li) return;
+        const id = li.dataset.pk, i = printList.indexOf(id);
+        if (i >= 0) printList.splice(i, 1); else printList.push(id);
+        li.classList.toggle('on', i < 0); savePrint();
+      };
+      q.oninput = draw; draw();
+      el.querySelector('#pk-done').onclick = () => { closeSheet(); keepScroll(render); };
+    });
+  }
+  function makePrint() {
+    if (!window.KolPrint || !printList.length) return;
+    toast('Przygotowuję strony…');
+    setTimeout(() => {
+      const o = printOpts;
+      const items = printList.map(id => {
+        const s = byId[id], p = prefs(id);
+        const r = Kol.renderSong(songFor(s), { transpose: p.t, notation: settings.notation, chords: o.chords ? 'show' : 'hide', repeatChords: false });
+        const meta = [];
+        if (o.chords && s.song.capo) meta.push(`Kapodaster: ${s.song.capo}. próg`);
+        if (o.chords && p.t) meta.push(`transpozycja ${p.t > 0 ? '+' : ''}${p.t}`);
+        return { id, title: s.song.title, meta: meta.join(' · '), html: r.html };
+      });
+      let res;
+      try { res = KolPrint.layout(items, { format: o.format, toc: o.toc, title: o.title, newPage: o.newPage, chords: o.chords }); }
+      catch (e) { console.error(e); toast('Nie udało się przygotować wydruku'); return; }
+      const name = (o.title || 'Śpiewnik Kolędujmy').replace(/[\\/:*?"<>|]+/g, ' ');
+      if (native.has) {
+        native.call('printHtml', name, KolPrint.documentHtml(res, name), res.fmt);
+        toast(`${res.pages} ${res.pages === 1 ? 'strona' : res.pages % 10 >= 2 && res.pages % 10 <= 4 && (res.pages % 100 < 10 || res.pages % 100 >= 20) ? 'strony' : 'stron'} – wybierz „Zapisz jako PDF” albo drukarkę`);
+        return;
+      }
+      // Przeglądarka: strony w dokumencie, systemowe okno drukowania (tam też „Zapisz jako PDF”)
+      $('#kp-print')?.remove(); $('#kp-print-css')?.remove();
+      const st = document.createElement('style'); st.id = 'kp-print-css';
+      st.textContent = res.css + '@media screen{#kp-print{display:none}}@media print{body>*:not(#kp-print){display:none!important}body{background:#fff!important;padding:0!important}body::before{display:none!important}}';
+      document.head.appendChild(st);
+      const box = document.createElement('div'); box.id = 'kp-print'; box.innerHTML = res.body;
+      document.body.appendChild(box);
+      const prevTitle = document.title; document.title = name;
+      const done = () => { document.title = prevTitle; box.remove(); st.remove(); window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+      setTimeout(() => window.print(), 50);
+    }, 30);
   }
 
   // ---------- Wersja internetowa: praca bez internetu i aktualizacje ----------

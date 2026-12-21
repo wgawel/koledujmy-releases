@@ -254,3 +254,19 @@ body.web .kt { height: calc(100dvh - 57px - env(safe-area-inset-top) - env(safe-
 .kt.alldone .kt-note { border-color: #4cc38a; }
 .kt-foot { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 0 8px; font-size: 13px; color: var(--fg2); }
 .kt-foot button { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--fg2); cursor: pointer; font-size: 16px; }
+
+/* ---------- Śpiewnik do druku ---------- */
+.plist { margin: 0 0 6px; }
+.pitem { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); padding: 2px 0; }
+.pitem .pn { width: 2em; color: var(--fg2); font-size: 14px; flex: none; }
+.pitem .pt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pitem .pt small { color: var(--fg2); }
+.pitem .ib { width: 36px; height: 36px; }
+.pitem .ib[disabled] { opacity: .25; }
+.pklist { margin-bottom: 4px; }
+.pkrow { display: flex; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.pkrow .ck { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--fg2); flex: none; display: flex; align-items: center; justify-content: center; }
+.pkrow.on .ck { background: var(--acc); border-color: var(--acc); }
+.pkrow.on .ck::after { content: ""; width: 6px; height: 11px; border: solid var(--acc-fg); border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+.pkrow .pt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#p-title { font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); box-sizing: border-box; }

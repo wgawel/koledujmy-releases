@@ -1,7 +1,7 @@
 /* Kolędujmy – service worker wersji internetowej: praca bez internetu i aktualizacje. */
-const VERSION = '1.0.42-test-96aa942';
+const VERSION = '1.0.43-test-649d1a8';
 const CACHE = 'koledujmy-app-' + VERSION;
-const FILES = ['./', 'style.css', 'qrcode.js', 'core.js', 'songs.js', 'app.js', 'tuner.js', 'abcjs.min.js',
+const FILES = ['./', 'style.css', 'qrcode.js', 'core.js', 'songs.js', 'app.js', 'tuner.js', 'print.js', 'abcjs.min.js',
   'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
