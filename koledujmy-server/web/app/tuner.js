@@ -194,8 +194,10 @@
     q('.kt-autosw').onclick = () => { st.cfg.auto = !st.cfg.auto; save(); updateStatic(); };
     root.querySelectorAll('.kt-sbtn').forEach(b => b.onclick = () => {
       const i = +b.dataset.s;
-      st.cfg.auto = false; st.target = i; st.inSince = 0; save();
-      pluck(freqOf(tuning()[2][i], st.cfg.a4));
+      // pierwsze stuknięcie tylko zaznacza strunę, kolejne odtwarza jej dźwięk
+      const selected = !st.cfg.auto && st.target === i;
+      if (!selected) { st.cfg.auto = false; st.target = i; st.inSince = 0; st.cents = null; save(); }
+      else pluck(freqOf(tuning()[2][i], st.cfg.a4));
       updateStatic();
     });
     q('.kt-again').onclick = () => { resetStrings(); updateStatic(); };
