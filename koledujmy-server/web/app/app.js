@@ -119,6 +119,7 @@
     text: 'M5 4v3h5.5v12h3V7H19V4z',
     edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
     close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+    tuner: 'M9 2h2v7a1 1 0 0 0 2 0V2h2v7a3 3 0 0 1-2 2.83V22h-2V11.83A3 3 0 0 1 9 9z',
     share: 'M12 2.5 7.5 7l1.41 1.41L11 6.33V15h2V6.33l2.09 2.08L16.5 7 12 2.5zM6 10v10.5c0 .83.67 1.5 1.5 1.5h9c.83 0 1.5-.67 1.5-1.5V10h-3v2h1v8H8v-8h1v-2H6z',
     queue: 'M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z',
     up: 'M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z',
@@ -183,7 +184,8 @@
   let viewTrackId = null;
   function render() {
     if (view.name !== 'song') { viewTrackId = null; clearInterval(viewTimer); }
-    screenOn(!!(settings.keepScreenOn && (view.name === 'song' || Session.active)));
+    if (view.name !== 'tuner' && window.KolTuner) KolTuner.stop();
+    screenOn(!!(settings.keepScreenOn && (view.name === 'song' || view.name === 'tuner' || Session.active)));
     native.call('setVolumeKeys', !!(settings.volumeKeys && view.name === 'song'));
     const app = $('#app');
     if (view.name === 'list') app.innerHTML = renderList();
@@ -191,6 +193,7 @@
     else if (view.name === 'session') app.innerHTML = renderSession();
     else if (view.name === 'add') app.innerHTML = renderAdd();
     else if (view.name === 'settings') app.innerHTML = renderSettings();
+    else if (view.name === 'tuner') app.innerHTML = `<div class="top"><button class="ib" data-back aria-label="Wstecz">${icon('back')}</button><h1>Stroik<small>gitara · ukulele · skrzypce</small></h1></div><div id="tuner"></div>`;
     bind();
     renderBanner();
   }
@@ -237,6 +240,7 @@
     const list = filtered();
     return `<div class="top"><h1><span class="brand">Kolędujmy</span><small>${songs.length} pieśni${Session.active ? ' · sesja: ' + Session.guestCount + ' os.' : ''}</small></h1>
       <button class="ib${Session.active ? ' on' : ''}" data-go="session" aria-label="Wspólne śpiewanie">${icon('group')}${Session.pending() ? `<span class="badge">${Session.pending()}</span>` : ''}</button>
+      <button class="ib" data-go="tuner" aria-label="Stroik">${icon('tuner')}</button>
       <button class="ib" data-go="add" aria-label="Dodaj pieśń">${icon('add')}</button>
       <button class="ib" data-go="settings" aria-label="Ustawienia">${icon('settings')}</button></div>
       <main><div class="wrap">
@@ -942,6 +946,10 @@
     if (view.name === 'session') bindSession();
     if (view.name === 'add') bindAdd();
     if (view.name === 'settings') bindSettings();
+    if (view.name === 'tuner') KolTuner.mount($('#tuner'), {
+      notation: settings.notation, load: () => store.get('tuner', null), save: v => store.set('tuner', v),
+      openSettings: native.has ? () => native.call('openAppSettings') : null,
+    });
   }
   function bindListItems() {
     $('#clear-recent')?.addEventListener('click', () => confirmSheet('Wyczyścić historię ostatnio wyświetlanych?', () => { recent = []; store.set('recent', recent); refreshList(); bindListItems(); }));
