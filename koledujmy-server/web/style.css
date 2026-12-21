@@ -179,3 +179,15 @@ body.tv .tvcols .sec { break-inside: avoid; }
 .strum .st i { font-style: normal; font-size: 10px; color: var(--fg2); }
 .strum .st.beat i { font-weight: 700; color: var(--fg); }
 .strum .sg { width: 6px; }
+
+/* Nuty */
+.notes { padding: 8px 0 40vh; overflow-x: auto; }
+.notes .nwrap { width: var(--nz, 100%); max-width: none; margin: 0 auto; }
+.notes .npage { background: #fff; border-radius: 6px; margin: 0 6px 10px; min-height: 120px; display: flex; align-items: center; justify-content: center; }
+.notes .npage img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.notes .nload { color: #666; font-size: 14px; padding: 24px 16px; text-align: center; }
+.notes .nload.err { color: #a33; }
+.notes .nsrc { color: var(--fg2); font-size: 12px; text-align: center; padding: 4px 16px; }
+:root[data-theme="dark"] .notes .npage { background: #111; }
+:root[data-theme="dark"] .notes .npage img { filter: invert(.88) hue-rotate(180deg); }
+#notesdl { align-self: center; color: var(--fg2); font-size: 13px; }
