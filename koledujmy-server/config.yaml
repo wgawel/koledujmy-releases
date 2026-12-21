@@ -1,5 +1,5 @@
 name: "Kolędujmy – serwer sesji"
-version: "1.0.12-test"
+version: "1.0.13-test"
 slug: koledujmy
 description: "Serwer sesji globalnej aplikacji Kolędujmy – wspólne śpiewanie kolęd przez internet"
 url: "https://github.com/wgawel/koledujmy-releases"
