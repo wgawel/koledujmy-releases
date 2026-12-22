@@ -4,6 +4,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
 import { WebSocketServer } from 'ws';
+import { handleProposals } from './proposals.mjs';
 
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const WEB_DIR = process.env.WEB_DIR || new URL('./web', import.meta.url).pathname;
@@ -17,7 +18,9 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
+    if (await handleProposals(req, res, url)) return;
     let p = decodeURIComponent(url.pathname);
+    if (p === '/admin') p = '/admin.html'; // panel administratora: propozycje pieśni
     if (p === '/app') { res.writeHead(301, { location: '/app/' }); res.end(); return; }
     if (p === '/android' || p === '/apk') return redirectApk(res);
     if (p === '/' && !url.searchParams.get('r')) p = '/start.html'; // strona startowa: Android / iPhone / przeglądarka

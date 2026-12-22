@@ -1,5 +1,5 @@
 name: "Kolędujmy – serwer sesji"
-version: "1.0.43-test"
+version: "1.0.44-test"
 slug: koledujmy
 description: "Serwer sesji globalnej aplikacji Kolędujmy – wspólne śpiewanie kolęd przez internet"
 url: "https://github.com/wgawel/koledujmy-releases"
@@ -14,3 +14,16 @@ ports:
   8090/tcp: 8090
 ports_description:
   8090/tcp: "Strona dla gości i WebSocket (wystaw przez reverse proxy z HTTPS)"
+homeassistant_api: true
+options:
+  admin_password: ""
+  github_token: ""
+  github_repo: "wgawel/koledujmy"
+  github_branch: "main"
+  notify_service: ""
+schema:
+  admin_password: password
+  github_token: password
+  github_repo: str
+  github_branch: str
+  notify_service: str

@@ -53,7 +53,7 @@
   let songPrefs = store.get('songPrefs', {}); // id -> {t, s, c}
 
   // ---------- Pieśni ----------
-  const SOURCE_NAMES = { neo: 'Neokatechumenat', sem: 'Seminarium RM', u: 'Moje' };
+  const SOURCE_NAMES = { neo: 'Neokatechumenat', sem: 'Seminarium RM', u: 'Moje', nad: 'Nadesłana' };
   const SONGS_FORMAT = 1;
   const SONGS_URL = ch => `https://raw.githubusercontent.com/wgawel/koledujmy-releases/main/songs/${ch}.json?t=${Date.now()}`;
   let remoteSongs = store.get('remoteSongs', null); // { version, songs: [{id, cho}] } – pieśni pobrane bez aktualizacji aplikacji
@@ -122,6 +122,7 @@
     edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
     close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
     tuner: 'M9 2h2v7a1 1 0 0 0 2 0V2h2v7a3 3 0 0 1-2 2.83V22h-2V11.83A3 3 0 0 1 9 9z',
+    camera: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z',
     share: 'M12 2.5 7.5 7l1.41 1.41L11 6.33V15h2V6.33l2.09 2.08L16.5 7 12 2.5zM6 10v10.5c0 .83.67 1.5 1.5 1.5h9c.83 0 1.5-.67 1.5-1.5V10h-3v2h1v8H8v-8h1v-2H6z',
     queue: 'M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z',
     up: 'M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z',
@@ -470,7 +471,7 @@
       ${Session.active ? `<button class="btn" id="m-cast">${icon('cast', 'width="18" height="18"')} Pokaż gościom teraz</button>` : ''}
       ${Session.active && !inQueue ? '<button class="btn sec2" id="m-queue">Dodaj do kolejki</button>' : ''}
       <button class="btn sec2" id="m-speed">Prędkość autoprzewijania</button>
-      <button class="btn sec2" id="m-edit">${s.src === 'u' ? 'Edytuj' : 'Edytuj (własna kopia)'}</button>
+      <button class="btn sec2" id="m-edit">${s.src === 'u' ? 'Edytuj / wyślij do śpiewnika' : 'Edytuj (własna kopia) / zaproponuj poprawkę'}</button>
       ${s.modified ? '<button class="btn sec2" id="m-restore">Przywróć oryginał</button>' : ''}
       <button class="btn sec2" id="m-copy">Kopiuj tekst z akordami</button>
       <button class="btn sec2" id="m-print">${printList.includes(s.id) ? 'Usuń ze śpiewnika do druku' : 'Dodaj do śpiewnika do druku'}</button>
@@ -754,10 +755,16 @@
         <div id="a-prompt" class="pre hidden" style="margin-top:10px">${esc(Kol.AI_PROMPT)}</div></div>`}
       <div class="card"><h2>${editing ? 'Tekst pieśni' : '2. Wklej wynik'}</h2>
         <textarea id="a-text" spellcheck="false" placeholder="{title: …}&#10;&#10;1. Tekst zwrotki | C G">${esc(text)}</textarea>
-        <div class="btns"><button class="btn sec2 sm" id="a-paste">Wklej ze schowka</button><button class="btn sec2 sm" id="a-file">Z pliku…</button></div>
+        <div class="btns"><button class="btn sec2 sm" id="a-paste">Wklej ze schowka</button><button class="btn sec2 sm" id="a-photo">${icon('camera', 'width="16" height="16"')} Ze zdjęcia / zrzutu</button><button class="btn sec2 sm" id="a-file">Z pliku…</button></div>
+        <p class="d" style="margin:6px 0 0">Możesz wkleić zwykły tekst skopiowany ze strony – akordy nad wierszami albo obok tekstu zostaną rozpoznane same.</p>
         <div id="a-err" class="err"></div>
         <div class="preview song" id="a-prev"></div>
         <div class="btns"><button class="btn" id="a-save">Zapisz</button>${editing && editing.src === 'u' ? '<button class="btn sec2" id="a-del">Usuń pieśń</button>' : ''}</div></div>
+      <div class="card"><h2>${editing && editing.src !== 'u' ? 'Zaproponuj poprawkę dla wszystkich' : 'Wyślij do wspólnego śpiewnika'}</h2>
+        <p class="d">${editing && editing.src !== 'u' ? 'Twoja wersja trafi do administratora. Po zatwierdzeniu zobaczą ją wszyscy użytkownicy.' : 'Pieśń trafi do administratora. Po zatwierdzeniu pojawi się u wszystkich użytkowników.'}</p>
+        <input id="a-author" type="text" placeholder="Twoje imię (opcjonalnie)" value="${esc(store.get('proposeAuthor', ''))}" maxlength="60" class="inp">
+        <textarea id="a-note" class="inp" placeholder="Uwagi dla administratora, np. źródło tekstu (opcjonalnie)" maxlength="1000" style="min-height:64px;font-family:inherit"></textarea>
+        <div class="btns"><button class="btn sec2" id="a-propose">Wyślij propozycję</button></div></div>
       ${editing ? '' : `<div class="card"><h2>Twoje pieśni (${mine.length})</h2>
         ${mine.length ? `<ul class="list">${mine.map(s => `<li class="item"><div class="main" data-open="${esc(s.id)}"><div class="t">${esc(s.song.title)}</div><div class="s">${s.modified ? 'zmieniona wbudowana' : 'dodana'}</div></div><button class="ib" data-edit="${esc(s.id)}" aria-label="Edytuj">${icon('edit')}</button></li>`).join('')}</ul>` : '<p>Brak. Dodane pieśni zapisują się tylko na tym telefonie – zrób kopię przyciskiem poniżej.</p>'}
         <div class="btns"><button class="btn sec2 sm" id="a-export" ${mine.length ? '' : 'disabled'}>Eksportuj kopię</button><button class="btn sec2 sm" id="a-import">Importuj kopię</button></div></div>`}
@@ -1046,10 +1053,13 @@
     ta.oninput = () => { clearTimeout(t); t = setTimeout(updatePreview, 250); };
     $('#a-paste').onclick = () => {
       const v = native.call('paste');
-      if (typeof v === 'string') { ta.value = v; updatePreview(); }
-      else if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(x => { ta.value = x; updatePreview(); }, () => toast('Wklej długim przytrzymaniem pola'));
+      if (typeof v === 'string') { ta.value = v; convertPlain(false); updatePreview(); }
+      else if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(x => { ta.value = x; convertPlain(false); updatePreview(); }, () => toast('Wklej długim przytrzymaniem pola'));
     };
     $('#a-file').onclick = pickFile;
+    ta.addEventListener('paste', () => setTimeout(() => convertPlain(false), 0));
+    $('#a-photo').onclick = photoMenu;
+    $('#a-propose').onclick = propose;
     $('#a-save').onclick = saveDraft;
     $('#a-del')?.addEventListener('click', () => {
       if (!confirmSheet('Usunąć tę pieśń?', () => {
@@ -1060,6 +1070,75 @@
     $('#a-export')?.addEventListener('click', exportMine);
     $('#a-import')?.addEventListener('click', pickFile);
     updatePreview();
+  }
+  // Zwykły tekst (akordy nad wierszami / obok) → format śpiewnika
+  function convertPlain(fromPhoto) {
+    const ta = $('#a-text'); if (!ta) return;
+    const conv = Kol.fromPlainText(ta.value);
+    if (!conv) return;
+    ta.value = conv; updatePreview();
+    toast(fromPhoto ? 'Rozpoznano tekst – sprawdź akordy i tytuł' : 'Rozpoznano układ pieśni – sprawdź podgląd');
+  }
+  function photoMenu() {
+    if (native.has) {
+      sheet(`<h2>Pieśń ze zdjęcia</h2><p class="d">Tekst rozpoznaje telefon (bez wysyłania zdjęcia). Najlepiej działa ostre zdjęcie lub zrzut ekranu, prosto, z całą stroną w kadrze.</p>
+        <div class="btns" style="flex-direction:column;align-items:stretch"><button class="btn" id="o-cam">Zrób zdjęcie</button><button class="btn sec2" id="o-gal">Wybierz zdjęcie lub zrzut ekranu</button></div>`, el => {
+        el.querySelector('#o-cam').onclick = () => { closeSheet(); native.call('ocrImage', 'camera'); };
+        el.querySelector('#o-gal').onclick = () => { closeSheet(); native.call('ocrImage', 'gallery'); };
+      });
+      return;
+    }
+    // Przeglądarka: rozpoznawanie tekstu w przeglądarce (Tesseract, pobierany przy pierwszym użyciu)
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = () => { const f = inp.files[0]; if (f) webOcr(f); };
+    inp.click();
+  }
+  nativeHandlers.ocr = d => {
+    if (!d || d.cancel) return;
+    if (d.error) { toast(d.error); return; }
+    ocrResult(d.lines || []);
+  };
+  function ocrResult(lines) {
+    if (!lines.length) { toast('Nie znaleziono tekstu na zdjęciu'); return; }
+    const text = Kol.ocrToText(lines);
+    if (view.name !== 'add') go('add');
+    const ta = $('#a-text'); if (!ta) return;
+    ta.value = text;
+    if (!Kol.fromPlainText(text)) { ta.value = '{title: Nowa pieśń}\n\n' + text; updatePreview(); toast('Rozpoznano tekst – sprawdź go'); }
+    else convertPlain(true);
+  }
+  let tesseract = null;
+  function webOcr(file) {
+    toast('Rozpoznaję tekst… (za pierwszym razem pobieram ok. 5 MB)');
+    const load = tesseract || (tesseract = new Promise((ok, no) => {
+      const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      sc.onload = () => ok(window.Tesseract); sc.onerror = () => { tesseract = null; no(new Error('Brak połączenia')); };
+      document.head.appendChild(sc);
+    }));
+    load.then(T => T.recognize(file, 'pol')).then(r => {
+      const lines = (r.data.lines || []).map(l => ({ els: (l.words || []).map(w => ({ t: w.text, x0: w.bbox.x0, x1: w.bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1 })) }));
+      ocrResult(lines);
+    }).catch(e => toast('Nie udało się rozpoznać tekstu: ' + e.message));
+  }
+  // Propozycja pieśni / poprawki dla wszystkich (do administratora na serwerze)
+  function propose() {
+    const ta = $('#a-text');
+    const cho = extractCode(ta.value);
+    if (cho.trim().length < 20) { toast('Najpierw wpisz tekst pieśni'); return; }
+    const author = $('#a-author').value.trim(), note = $('#a-note').value.trim();
+    store.set('proposeAuthor', author);
+    const editing = view.editId ? byId[view.editId] : null;
+    const baseId = editing && editing.src !== 'u' ? view.editId : '';
+    const btn = $('#a-propose'); btn.disabled = true;
+    fetch(settings.serverUrl.replace(/\/+$/, '') + '/api/propose', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cho, baseId, author, note, app: (native.json('appInfo') || {}).version || WEB_VERSION || 'web' }),
+    }).then(r => r.json().then(j => ({ ok: r.ok, j }))).then(({ ok, j }) => {
+      btn.disabled = false;
+      if (!ok) { toast(j.error || 'Nie udało się wysłać'); return; }
+      $('#a-note').value = '';
+      toast('Dziękujemy! Propozycja czeka na zatwierdzenie');
+    }).catch(() => { btn.disabled = false; toast('Brak połączenia z serwerem'); });
   }
   function confirmSheet(text, yes) {
     sheet(`<h2>${esc(text)}</h2><div class="btns"><button class="btn" id="c-yes">Tak</button><button class="btn sec2" id="c-no">Anuluj</button></div>`, el => {

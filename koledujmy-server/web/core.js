@@ -694,6 +694,116 @@
 
   function slugify(s) { return normalize(s).trim().replace(/\s+/g, '-').slice(0, 60) || 'piesn'; }
 
+
+  // ---------- Import z tekstu (akordy nad wierszami / obok) i z rozpoznanego zdjęcia ----------
+  const SEP_TOK = /^(\||\|\||\/|-|–|—|\(?\d+\s*x\)?|x\s*\d+|\.\.\.|:|\(|\)|%|\*)$/i;
+  const chordTok = t => !!(parseChord(t.replace(/^\(|\)$/g, '').replace(/[,.]$/, ''), 'pl') || parseChord(t.replace(/^\(|\)$/g, '').replace(/[,.]$/, ''), 'int'));
+  function isChordLine(l) {
+    const toks = l.trim().split(/\s+/).filter(Boolean);
+    let c = 0;
+    for (const t of toks) { if (SEP_TOK.test(t)) continue; if (!chordTok(t)) return false; c++; }
+    return c > 0;
+  }
+  const LABEL = /^\s*((?:ref(?:ren)?|r|refrain|chorus|coro|estribillo)\s*[.:]?|\d+\s*[.)])\s*$/i;
+  function mergeOver(ch, ly) {
+    const toks = []; const re = /\S+/g; let m;
+    while ((m = re.exec(ch))) if (!SEP_TOK.test(m[0])) toks.push([m.index, m[0].replace(/^\(|\)$/g, '')]);
+    let out = ly.replace(/\s+$/, '');
+    const lab = (/^\s*(?:\d+\s*[.)]|(?:ref(?:ren)?|r)\s*[.:])\s*/i.exec(out) || [''])[0].length; // „1.” / „Ref.” – akord nie może stać przed nimi
+    for (let k = toks.length - 1; k >= 0; k--) {
+      let [i, c] = toks[k];
+      if (i < lab) i = lab;
+      if (i >= out.length) { out = out + `[${c}]`; continue; }
+      while (i < out.length && out[i] === ' ') i++;
+      out = out.slice(0, i) + `[${c}]` + out.slice(i);
+    }
+    return out;
+  }
+  /** Zwykły tekst pieśni (np. skopiowany ze strony) → format śpiewnika. Zwraca null, gdy to już ChordPro. */
+  function fromPlainText(text) {
+    if (/^\s*\{\s*(title|t)\s*:/im.test(text) || /\[[^\]\s]{1,8}\][^\s]/.test(text)) return null;
+    const lines = text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+$/, ''));
+    const chordWords = [];
+    const out = [];
+    let title = '', pendingLabel = '', inChorus = false;
+    let i = 0;
+    while (i < lines.length && !lines[i].trim()) i++;
+    if (i < lines.length && !isChordLine(lines[i]) && !LABEL.test(lines[i]) && lines[i].trim().length <= 70 && !/^\s*\d+[.)]\s/.test(lines[i])) {
+      const next = lines[i + 1] || '';
+      if (!next.trim() || isChordLine(next) || lines[i].trim().split(/\s+/).length <= 8) { title = lines[i].trim(); i++; }
+    }
+    const endChorus = () => { if (inChorus) { out.push('{end_of_chorus}'); inChorus = false; } };
+    const label = l => {
+      if (!pendingLabel) return l;
+      const lb = pendingLabel; pendingLabel = '';
+      if (/^\d/.test(lb)) return lb.replace(/\s*[.)]$/, '.') + ' ' + l.trimStart();
+      endChorus(); out.push('{start_of_chorus: Ref.}'); inChorus = true; return l;
+    };
+    for (; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l.trim()) { endChorus(); if (out.length && out[out.length - 1] !== '') out.push(''); continue; }
+      if (LABEL.test(l)) { pendingLabel = l.trim(); continue; }
+      if (isChordLine(l)) {
+        l.trim().split(/\s+/).forEach(t => { if (!SEP_TOK.test(t)) chordWords.push(t); });
+        const nx = lines[i + 1];
+        if (nx !== undefined && nx.trim() && !isChordLine(nx) && !LABEL.test(nx)) {
+          // „Ref.” / „1.” na początku wiersza tekstu przesuwa kolumny – akordy liczymy względem całego wiersza
+          out.push(label(mergeOver(l, nx))); i++;
+        } else out.push(`{comment: ${l.trim()}}`);
+        continue;
+      }
+      // akordy na końcu wiersza, oddzielone co najmniej dwiema spacjami
+      const m = /^(.*?\S)\s{2,}((?:\S+\s*)+)$/.exec(l);
+      if (m && isChordLine(m[2]) && !isChordLine(m[1])) {
+        m[2].trim().split(/\s+/).forEach(t => { if (!SEP_TOK.test(t)) chordWords.push(t); });
+        out.push(label(`${m[1].trim()} | ${m[2].trim().split(/\s+/).filter(t => !SEP_TOK.test(t)).join(' ')}`));
+        continue;
+      }
+      // „Ref. tekst” i „1. tekst” zostawiamy – parser je rozumie
+      out.push(label(l.trim()));
+    }
+    endChorus();
+    while (out.length && out[out.length - 1] === '') out.pop();
+    if (!chordWords.length && !title) return null;
+    const intl = chordWords.some(t => /^[A-H](#|b|is|es)?m(?!aj)/.test(t) || /^[A-G]b/.test(t));
+    const pl = chordWords.some(t => /^[a-h]/.test(t) || /^H/.test(t));
+    const head = [`{title: ${title || 'Nowa pieśń'}}`, `{notation: ${intl && !pl ? 'int' : 'pl'}}`, ''];
+    return head.concat(out).join('\n') + '\n';
+  }
+  /** Słowa z położeniem (OCR) → tekst z zachowanymi kolumnami (dla akordów nad tekstem). */
+  function ocrToText(lines) {
+    const L = lines.map(l => {
+      const els = (l.els || []).slice().sort((a, b) => a.x0 - b.x0);
+      const y0 = Math.min(...els.map(e => e.y0)), y1 = Math.max(...els.map(e => e.y1));
+      return { els, y0, y1, yc: (y0 + y1) / 2, h: y1 - y0 };
+    }).filter(l => l.els.length);
+    // kolejność czytania: od góry; wiersze na tej samej wysokości łączymy
+    L.sort((a, b) => a.yc - b.yc);
+    const rows = [];
+    for (const l of L) {
+      const r = rows[rows.length - 1];
+      if (r && Math.abs(r.yc - l.yc) < Math.min(r.h, l.h) * 0.5) { r.els = r.els.concat(l.els).sort((a, b) => a.x0 - b.x0); r.y1 = Math.max(r.y1, l.y1); }
+      else rows.push({ ...l });
+    }
+    const cws = [];
+    rows.forEach(r => r.els.forEach(e => { const n = [...e.t].length; if (n >= 3) cws.push((e.x1 - e.x0) / n); }));
+    cws.sort((a, b) => a - b);
+    const cw = cws.length ? cws[cws.length >> 1] : 10;
+    const minX = Math.min(...rows.map(r => r.els[0].x0));
+    const hs = rows.map(r => r.y1 - r.y0).sort((a, b) => a - b), lh = hs.length ? hs[hs.length >> 1] : 20;
+    const out = [];
+    rows.forEach((r, k) => {
+      if (k && r.y0 - rows[k - 1].y1 > lh * 1.1) out.push('');
+      let s = '';
+      for (const e of r.els) {
+        const col = Math.max(0, Math.round((e.x0 - minX) / cw));
+        s += (col > s.length ? ' '.repeat(col - s.length) : (s ? ' ' : '')) + e.t;
+      }
+      out.push(s);
+    });
+    return out.join('\n');
+  }
+
   const AI_PROMPT = `Przepisz pieśń z załączonego zdjęcia, zrzutu ekranu lub tekstu do formatu śpiewnika „Kolędujmy” (odmiana ChordPro). Zwróć WYŁĄCZNIE gotowy tekst w jednym bloku kodu, bez komentarzy.
 
 Zasady formatu:
@@ -731,7 +841,7 @@ A pokój na ziemi. | C G C`;
 
   global.Kol = {
     parseChord, chordName, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
-    allChords, hasChords, easyChord, normalize, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify,
+    allChords, hasChords, easyChord, normalize, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
     PL_NAMES, INT_NAMES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

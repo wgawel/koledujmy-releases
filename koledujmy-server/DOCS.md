@@ -17,3 +17,18 @@ Strona główna `https://…/` pozwala wybrać: Android (pobranie APK, także po
 Pod adresem `https://…/app/` działa cały śpiewnik jako aplikacja internetowa (PWA).
 Na iPhonie: otwórz adres w Safari → *Udostępnij* → *Do ekranu początkowego*. Po pierwszym uruchomieniu działa bez internetu
 i aktualizuje się sama po aktualizacji dodatku.
+
+## Propozycje pieśni (panel administratora)
+Użytkownicy mogą z edytora w aplikacji wysłać nową pieśń albo poprawkę istniejącej. Propozycje czekają w panelu
+`https://…/admin`, a w Home Assistant pojawia się powiadomienie.
+
+Konfiguracja dodatku:
+- `admin_password` – hasło do panelu (co najmniej 6 znaków).
+- `github_token` – token GitHub (fine-grained) z dostępem *Contents: Read and write* tylko do repozytorium
+  z pieśniami. Bez niego propozycje można przeglądać, ale nie przyjmować.
+- `github_repo`, `github_branch` – repozytorium i gałąź z pieśniami (domyślnie `wgawel/koledujmy`, `main`).
+- `notify_service` – opcjonalnie usługa powiadomień, np. `notify.mobile_app_moj_telefon`
+  (powiadomienie w panelu HA pojawia się zawsze).
+
+Przyjęcie propozycji zapisuje plik `songs/…/….cho` w repozytorium; nowe pieśni trafiają do `songs/nad/`.
+Po zbudowaniu zestawu pieśni (kilka minut) aplikacje pobiorą zmianę same.

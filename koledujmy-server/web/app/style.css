@@ -270,3 +270,4 @@ body.web .kt { height: calc(100dvh - 57px - env(safe-area-inset-top) - env(safe-
 .pkrow.on .ck::after { content: ""; width: 6px; height: 11px; border: solid var(--acc-fg); border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
 .pkrow .pt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #p-title { font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); box-sizing: border-box; }
+.inp { display: block; width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); margin: 8px 0 0; }
