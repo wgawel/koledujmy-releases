@@ -60,6 +60,13 @@ export async function handleSongs(req, res, url) {
       res.end(await readFile(f));
       return true;
     }
+    if (p === '/app/songs.js') { // pieśni wbudowane w wersję internetową – z kanału stabilnego
+      const d = await songsData('stable').catch(() => songsData('test'));
+      if (Date.now() - ((state.stable || {}).at || 0) > REFRESH_MS) refresh('stable').catch(() => {});
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', ...HEAD });
+      res.end('window.BUILTIN_SONGS_VERSION = ' + (d.version | 0) + ';\nwindow.BUILTIN_SONGS = ' + JSON.stringify(d.songs.map(({ id, cho, notes }) => (notes ? { id, cho, notes } : { id, cho }))) + ';\n');
+      return true;
+    }
     m = /^\/notes\/([a-z]+\/[a-z0-9][a-z0-9-]*\/\d{1,3}\.webp)$/.exec(p);
     if (m) {
       const v = (url.searchParams.get('v') || '0').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40) || '0';
