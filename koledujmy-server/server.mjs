@@ -5,6 +5,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { handleProposals } from './proposals.mjs';
+import { handleSongs } from './songs.mjs';
 
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const WEB_DIR = process.env.WEB_DIR || new URL('./web', import.meta.url).pathname;
@@ -19,6 +20,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
     if (await handleProposals(req, res, url)) return;
+    if (await handleSongs(req, res, url)) return;
     let p = decodeURIComponent(url.pathname);
     if (p === '/admin') p = '/admin.html'; // panel administratora: propozycje pieśni
     if (p === '/app') { res.writeHead(301, { location: '/app/' }); res.end(); return; }

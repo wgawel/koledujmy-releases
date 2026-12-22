@@ -10,7 +10,7 @@ const OPTIONS_FILE = process.env.OPTIONS_FILE || join(DATA_DIR, 'options.json');
 const MAX_CHO = 60 * 1024;
 const MAX_PENDING = 500;
 
-async function options() {
+export async function options() {
   let o = {};
   try { o = JSON.parse(await readFile(OPTIONS_FILE, 'utf8')); } catch (e) { /* brak pliku poza HA */ }
   return {
@@ -88,16 +88,10 @@ async function ghFile(o, path) {
   return { sha: r.j.sha, text: Buffer.from(r.j.content || '', 'base64').toString('utf8') };
 }
 
-// Obecna wersja pieśni z opublikowanego zestawu (bez tokenu) – do porównania zmian
-let published = { at: 0, songs: null };
+// Obecna wersja pieśni (z pamięci podręcznej serwera) – do porównania zmian
 async function publishedSong(id) {
-  if (!published.songs || Date.now() - published.at > 600000) {
-    try {
-      const r = await fetch(`https://raw.githubusercontent.com/${process.env.RELEASES_REPO || 'wgawel/koledujmy-releases'}/main/songs/test.json`, { signal: AbortSignal.timeout(10000) });
-      if (r.ok) published = { at: Date.now(), songs: (await r.json()).songs || [] };
-    } catch (e) { /* brak sieci */ }
-  }
-  return (published.songs || []).find(x => x.id === id)?.cho ?? null;
+  try { const { songsData } = await import('./songs.mjs'); return (await songsData('test')).songs.find(x => x.id === id)?.cho ?? null; }
+  catch (e) { return null; }
 }
 
 // Adres klienta: za reverse proxy ostatni wpis X-Forwarded-For dopisuje nasze proxy (wcześniejsze można podrobić)

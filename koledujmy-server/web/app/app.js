@@ -55,7 +55,9 @@
   // ---------- Pieśni ----------
   const SOURCE_NAMES = { neo: 'Neokatechumenat', sem: 'Seminarium RM', u: 'Moje', nad: 'Nadesłana' };
   const SONGS_FORMAT = 1;
-  const SONGS_URL = ch => `https://raw.githubusercontent.com/wgawel/koledujmy-releases/main/songs/${ch}.json?t=${Date.now()}`;
+  // Pieśni i nuty z serwera śpiewnika (nie z publicznego GitHuba)
+  const serverBase = () => (settings.serverUrl || 'https://koledujmy.gaw.ovh').replace(/\/+$/, '');
+  const SONGS_URL = ch => `${serverBase()}/songs/${ch}.json?t=${Date.now()}`;
   let remoteSongs = store.get('remoteSongs', null); // { version, songs: [{id, cho}] } – pieśni pobrane bez aktualizacji aplikacji
   function songBase() {
     const bv = window.BUILTIN_SONGS_VERSION || 0;
@@ -325,9 +327,8 @@
   function setPref(id, k, v) { songPrefs[id] = Object.assign(prefs(id), { [k]: v }); store.set('songPrefs', songPrefs); }
 
   // ---------- Nuty (obrazy stron z repozytorium wydań, zapisywane w pamięci podręcznej) ----------
-  const NOTES_BASE = 'https://raw.githubusercontent.com/wgawel/koledujmy-releases/main/notes/';
   const NOTES_CACHE = 'koledujmy-nuty';
-  const noteUrl = (s, i) => `${NOTES_BASE}${s.id.split('/').map(encodeURIComponent).join('/')}/${i}.webp?v=${s.notes.v}`;
+  const noteUrl = (s, i) => `${serverBase()}/notes/${s.id.split('/').map(encodeURIComponent).join('/')}/${i}.webp?v=${s.notes.v}`;
   // Nuty w zapisie ABC (rysowane przez abcjs, łamane do szerokości ekranu, z transpozycją)
   let abcjsLoading = null;
   function loadAbcjs() {
