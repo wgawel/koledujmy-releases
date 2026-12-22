@@ -16,7 +16,8 @@ async function options() {
   return {
     admin_password: o.admin_password || process.env.ADMIN_PASSWORD || '',
     github_token: o.github_token || process.env.KOL_GITHUB_TOKEN || '',
-    github_repo: o.github_repo || process.env.KOL_GITHUB_REPO || 'wgawel/koledujmy',
+    // pieśni są w osobnym repozytorium; dawna wartość domyślna (repozytorium aplikacji) jest zamieniana
+    github_repo: (o.github_repo && o.github_repo !== 'wgawel/koledujmy' ? o.github_repo : '') || process.env.KOL_GITHUB_REPO || 'wgawel/koledujmy-songs',
     github_branch: o.github_branch || process.env.KOL_GITHUB_BRANCH || 'main',
     notify_service: o.notify_service || process.env.NOTIFY_SERVICE || '',
   };

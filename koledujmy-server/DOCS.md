@@ -25,8 +25,9 @@ Użytkownicy mogą z edytora w aplikacji wysłać nową pieśń albo poprawkę i
 Konfiguracja dodatku:
 - `admin_password` – hasło do panelu (co najmniej 8 znaków; najlepiej długie, losowe).
 - `github_token` – token GitHub (fine-grained) z dostępem *Contents: Read and write* tylko do repozytorium
-  z pieśniami. Bez niego propozycje można przeglądać, ale nie przyjmować.
-- `github_repo`, `github_branch` – repozytorium i gałąź z pieśniami (domyślnie `wgawel/koledujmy`, `main`).
+  z pieśniami (`wgawel/koledujmy-songs`) – nie daje dostępu do kodu aplikacji. Bez niego propozycje można przeglądać,
+  ale nie przyjmować.
+- `github_repo`, `github_branch` – repozytorium i gałąź z pieśniami (domyślnie `wgawel/koledujmy-songs`, `main`).
 - `notify_service` – opcjonalnie usługa powiadomień, np. `notify.mobile_app_moj_telefon`
   (powiadomienie w panelu HA pojawia się zawsze).
 
