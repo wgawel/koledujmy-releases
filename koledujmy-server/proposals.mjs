@@ -99,15 +99,24 @@ async function publishedSong(id) {
   return (published.songs || []).find(x => x.id === id)?.cho ?? null;
 }
 
+// Adres klienta: za reverse proxy ostatni wpis X-Forwarded-For dopisuje nasze proxy (wcześniejsze można podrobić)
+function clientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean);
+  return xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || '');
+}
+let globalFails = { n: 0, since: Date.now() }; // łączny limit nieudanych logowań (chroni przed zgadywaniem z wielu adresów)
+
 function checkAdmin(req, o) {
-  const ip = req.socket.remoteAddress || '';
+  const ip = clientIp(req);
+  if (Date.now() - globalFails.since > 3600 * 1000) globalFails = { n: 0, since: Date.now() };
+  if (globalFails.n >= 50) return 'blocked';
   const f = failed.get(ip) || { n: 0, until: 0 };
   if (Date.now() < f.until) return 'blocked';
   const given = Buffer.from(String(req.headers['x-admin'] || ''));
   const want = Buffer.from(o.admin_password);
   const hash = b => createHash('sha256').update(b).digest();
-  const ok = o.admin_password.length >= 6 && timingSafeEqual(hash(given), hash(want));
-  if (!ok) { f.n++; if (f.n >= 5) { f.until = Date.now() + 10 * 60 * 1000; f.n = 0; } failed.set(ip, f); return 'bad'; }
+  const ok = o.admin_password.length >= 8 && timingSafeEqual(hash(given), hash(want));
+  if (!ok) { globalFails.n++; f.n++; if (f.n >= 5) { f.until = Date.now() + 10 * 60 * 1000; f.n = 0; } failed.set(ip, f); return 'bad'; }
   failed.delete(ip);
   return 'ok';
 }
@@ -118,7 +127,7 @@ export async function handleProposals(req, res, url) {
   if (!p.startsWith('/api/')) return false;
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); res.end(); return true; }
   try {
-    const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+    const ip = clientIp(req);
     if (p === '/api/propose' && req.method === 'POST') {
       if (limited(ip, 15, 3600 * 1000)) return json(res, 429, { error: 'Za dużo propozycji – spróbuj za godzinę.' }), true;
       const b = await body(req);
@@ -139,7 +148,7 @@ export async function handleProposals(req, res, url) {
     }
     if (p.startsWith('/api/admin/')) {
       const o = await options();
-      if (!o.admin_password) return json(res, 503, { error: 'Ustaw hasło administratora (admin_password) w konfiguracji dodatku.' }), true;
+      if (!o.admin_password) return json(res, 503, { error: 'Ustaw hasło administratora (admin_password, co najmniej 8 znaków) w konfiguracji dodatku.' }), true;
       const a = checkAdmin(req, o);
       if (a !== 'ok') return json(res, a === 'blocked' ? 429 : 401, { error: a === 'blocked' ? 'Za dużo prób – odczekaj 10 minut.' : 'Złe hasło.' }), true;
       if (p === '/api/admin/list') {

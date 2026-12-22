@@ -119,6 +119,8 @@
     cast: 'M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2a9 9 0 0 1 9 9h2c0-6.08-4.93-11-11-11z',
     guitar: 'M19.59 3 15 7.59l-.71-.71-1.41 1.41.7.71-2.17 2.17c-.77-.41-1.69-.55-2.6-.37-1.17.23-2.06 1.03-2.48 2.06-.25.61-.82 1.05-1.48 1.1-1.04.08-1.99.66-2.52 1.62-.86 1.56-.37 3.6 1.13 4.6 1.5 1 3.54.59 4.4-.97.33-.6.4-1.28.24-1.92.66-.04 1.23-.48 1.48-1.1.41-1.02.64-2.15.4-3.31L13.71 9.7l.71.7 1.41-1.41-.71-.71L19.71 3.71 19.59 3z',
     text: 'M5 4v3h5.5v12h3V7H19V4z',
+    paste: 'M19 2h-4.18C14.4.84 13.3 0 12 0S9.6.84 9.18 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z',
+    chat: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z',
     edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
     close: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
     tuner: 'M9 2h2v7a1 1 0 0 0 2 0V2h2v7a3 3 0 0 1-2 2.83V22h-2V11.83A3 3 0 0 1 9 9z',
@@ -747,16 +749,21 @@
     const editing = view.editId ? byId[view.editId] : null;
     const text = view.draft !== undefined ? view.draft : (editing ? editing.cho : '');
     const mine = songs.filter(s => s.src === 'u' || s.modified);
-    return `<div class="top"><button class="ib" data-back aria-label="Wstecz">${icon('back')}</button><h1>${editing ? 'Edycja pieśni' : 'Dodaj pieśń'}<small>${editing ? esc(editing.song.title) : 'z pomocą czatu AI albo ręcznie'}</small></h1></div>
+    return `<div class="top"><button class="ib" data-back aria-label="Wstecz">${icon('back')}</button><h1>${editing ? 'Edycja pieśni' : 'Dodaj pieśń'}<small>${editing ? esc(editing.song.title) : 'ze zdjęcia, z tekstu albo z pomocą czatu AI'}</small></h1></div>
       <main><div class="wrap">
-      ${editing ? '' : `<div class="card"><h2>1. Prompt dla czatu AI</h2>
-        <p>Skopiuj prompt i wklej go do czatu AI (np. Claude) razem ze zdjęciem śpiewnika, zrzutem strony albo tekstem pieśni. Wynik wklej poniżej.</p>
-        <div class="btns"><button class="btn" id="a-copy">Kopiuj prompt</button><button class="btn sec2" id="a-show">Pokaż prompt</button><button class="btn sec2" id="a-claude">Otwórz Claude</button></div>
-        <div id="a-prompt" class="pre hidden" style="margin-top:10px">${esc(Kol.AI_PROMPT)}</div></div>`}
-      <div class="card"><h2>${editing ? 'Tekst pieśni' : '2. Wklej wynik'}</h2>
+      ${editing ? '' : `<div class="card"><h2>Skąd wziąć pieśń?</h2>
+        <div class="addways">
+          <button class="addway" id="w-photo">${icon('camera', 'width="26" height="26"')}<b>Zdjęcie lub zrzut ekranu</b><span>Zrób zdjęcie śpiewnika albo wybierz zrzut ekranu – tekst i akordy rozpozna ${native.has ? 'telefon' : 'przeglądarka'}, bez wysyłania zdjęcia.</span></button>
+          <button class="addway" id="w-paste">${icon('paste', 'width="26" height="26"')}<b>Skopiowany tekst</b><span>Wklej tekst ze strony – akordy nad wierszami albo obok tekstu zostaną rozpoznane same.</span></button>
+          <button class="addway" id="w-ai">${icon('chat', 'width="26" height="26"')}<b>Z pomocą czatu AI</b><span>Przy trudnych zdjęciach (pismo odręczne, nuty, kilka stron): skopiuj prompt do czatu AI, a wynik wklej poniżej.</span></button>
+        </div>
+        <div id="a-ai" class="${view.aiOpen ? '' : 'hidden'}" style="margin-top:12px">
+          <p>Skopiuj prompt i wklej go do czatu AI (np. Claude) razem ze zdjęciem śpiewnika, zrzutem strony albo tekstem pieśni. Wynik wklej w pole „Tekst pieśni”.</p>
+          <div class="btns"><button class="btn" id="a-copy">Kopiuj prompt</button><button class="btn sec2" id="a-show">Pokaż prompt</button><button class="btn sec2" id="a-claude">Otwórz Claude</button></div>
+          <div id="a-prompt" class="pre hidden" style="margin-top:10px">${esc(Kol.AI_PROMPT)}</div></div></div>`}
+      <div class="card"><h2>Tekst pieśni</h2>
         <textarea id="a-text" spellcheck="false" placeholder="{title: …}&#10;&#10;1. Tekst zwrotki | C G">${esc(text)}</textarea>
         <div class="btns"><button class="btn sec2 sm" id="a-paste">Wklej ze schowka</button><button class="btn sec2 sm" id="a-photo">${icon('camera', 'width="16" height="16"')} Ze zdjęcia / zrzutu</button><button class="btn sec2 sm" id="a-file">Z pliku…</button></div>
-        <p class="d" style="margin:6px 0 0">Możesz wkleić zwykły tekst skopiowany ze strony – akordy nad wierszami albo obok tekstu zostaną rozpoznane same.</p>
         <div id="a-err" class="err"></div>
         <div class="preview song" id="a-prev"></div>
         <div class="btns"><button class="btn" id="a-save">Zapisz</button>${editing && editing.src === 'u' ? '<button class="btn sec2" id="a-del">Usuń pieśń</button>' : ''}</div></div>
@@ -1059,6 +1066,9 @@
     $('#a-file').onclick = pickFile;
     ta.addEventListener('paste', () => setTimeout(() => convertPlain(false), 0));
     $('#a-photo').onclick = photoMenu;
+    $('#w-photo')?.addEventListener('click', photoMenu);
+    $('#w-paste')?.addEventListener('click', () => { $('#a-paste').click(); $('#a-text').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    $('#w-ai')?.addEventListener('click', () => { view.aiOpen = !view.aiOpen; $('#a-ai').classList.toggle('hidden', !view.aiOpen); });
     $('#a-propose').onclick = propose;
     $('#a-save').onclick = saveDraft;
     $('#a-del')?.addEventListener('click', () => {

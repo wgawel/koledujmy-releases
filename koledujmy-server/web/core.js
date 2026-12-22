@@ -708,16 +708,30 @@
   function mergeOver(ch, ly) {
     const toks = []; const re = /\S+/g; let m;
     while ((m = re.exec(ch))) if (!SEP_TOK.test(m[0])) toks.push([m.index, m[0].replace(/^\(|\)$/g, '')]);
-    let out = ly.replace(/\s+$/, '');
-    const lab = (/^\s*(?:\d+\s*[.)]|(?:ref(?:ren)?|r)\s*[.:])\s*/i.exec(out) || [''])[0].length; // „1.” / „Ref.” – akord nie może stać przed nimi
-    for (let k = toks.length - 1; k >= 0; k--) {
-      let [i, c] = toks[k];
-      if (i < lab) i = lab;
-      if (i >= out.length) { out = out + `[${c}]`; continue; }
-      while (i < out.length && out[i] === ' ') i++;
+    const text = ly.replace(/\s+$/, '');
+    const lab = (/^\s*(?:\d+\s*[.)]|(?:ref(?:ren)?|r)\s*[.:])\s*/i.exec(text) || [''])[0].length; // „1.” / „Ref.” – akord nie może stać przed nimi
+    // miejsca wstawienia: na początku słowa/sylaby, rosnąco i nie bliżej niż 2 znaki od poprzedniego akordu
+    const at = [];
+    let prev = -Infinity;
+    for (const [i0, c] of toks) {
+      let i = Math.max(i0, lab);
+      while (i < text.length && text[i] === ' ') i++;
+      if (i < prev + 2) {
+        // za blisko poprzedniego akordu: na początek następnego słowa (albo na koniec wiersza)
+        const sp = text.indexOf(' ', prev + 1);
+        i = sp < 0 ? text.length : sp + 1;
+        while (i < text.length && text[i] === ' ') i++;
+      }
+      at.push([Math.min(i, text.length), c]); prev = Math.min(i, text.length);
+    }
+    let out = text, tail = [];
+    for (let k = at.length - 1; k >= 0; k--) {
+      const [i, c] = at[k];
+      if (i >= text.length) { tail.unshift(`[${c}]`); continue; }
       out = out.slice(0, i) + `[${c}]` + out.slice(i);
     }
-    return out;
+    // akordy za tekstem oddzielone spacjami, żeby się nie zlewały
+    return tail.length ? out + ' ' + tail.join(' ') : out;
   }
   /** Zwykły tekst pieśni (np. skopiowany ze strony) → format śpiewnika. Zwraca null, gdy to już ChordPro. */
   function fromPlainText(text) {
@@ -770,36 +784,64 @@
     const head = [`{title: ${title || 'Nowa pieśń'}}`, `{notation: ${intl && !pl ? 'int' : 'pl'}}`, ''];
     return head.concat(out).join('\n') + '\n';
   }
-  /** Słowa z położeniem (OCR) → tekst z zachowanymi kolumnami (dla akordów nad tekstem). */
+  /** Słowa z położeniem (OCR) → tekst z zachowanymi kolumnami znaków (dla akordów nad tekstem).
+      Strona w kilku łamach (kolumnach) jest dzielona i czytana łam po łamie. */
   function ocrToText(lines) {
-    const L = lines.map(l => {
-      const els = (l.els || []).slice().sort((a, b) => a.x0 - b.x0);
-      const y0 = Math.min(...els.map(e => e.y0)), y1 = Math.max(...els.map(e => e.y1));
-      return { els, y0, y1, yc: (y0 + y1) / 2, h: y1 - y0 };
-    }).filter(l => l.els.length);
-    // kolejność czytania: od góry; wiersze na tej samej wysokości łączymy
-    L.sort((a, b) => a.yc - b.yc);
-    const rows = [];
-    for (const l of L) {
-      const r = rows[rows.length - 1];
-      if (r && Math.abs(r.yc - l.yc) < Math.min(r.h, l.h) * 0.5) { r.els = r.els.concat(l.els).sort((a, b) => a.x0 - b.x0); r.y1 = Math.max(r.y1, l.y1); }
-      else rows.push({ ...l });
-    }
-    const cws = [];
-    rows.forEach(r => r.els.forEach(e => { const n = [...e.t].length; if (n >= 3) cws.push((e.x1 - e.x0) / n); }));
-    cws.sort((a, b) => a - b);
+    const words = [];
+    lines.forEach(l => (l.els || []).forEach(e => { if (e.t && e.x1 > e.x0) words.push(e); }));
+    if (!words.length) return '';
+    const cws = words.filter(e => [...e.t].length >= 3).map(e => (e.x1 - e.x0) / [...e.t].length).sort((a, b) => a - b);
     const cw = cws.length ? cws[cws.length >> 1] : 10;
-    const minX = Math.min(...rows.map(r => r.els[0].x0));
-    const hs = rows.map(r => r.y1 - r.y0).sort((a, b) => a - b), lh = hs.length ? hs[hs.length >> 1] : 20;
-    const out = [];
-    rows.forEach((r, k) => {
-      if (k && r.y0 - rows[k - 1].y1 > lh * 1.1) out.push('');
-      let s = '';
-      for (const e of r.els) {
-        const col = Math.max(0, Math.round((e.x0 - minX) / cw));
-        s += (col > s.length ? ' '.repeat(col - s.length) : (s ? ' ' : '')) + e.t;
+    const hs = words.map(e => e.y1 - e.y0).sort((a, b) => a - b), wh = hs[hs.length >> 1] || 20;
+    // --- łamy: pionowe pasy bez słów (dopuszczamy kilka słów, np. tytuł nad całą stroną) ---
+    const x0 = Math.min(...words.map(e => e.x0)), x1 = Math.max(...words.map(e => e.x1));
+    const bin = Math.max(2, cw / 2), nb = Math.ceil((x1 - x0) / bin) + 1;
+    const cover = new Array(nb).fill(0);
+    words.forEach(e => { for (let b = Math.floor((e.x0 - x0) / bin); b <= Math.floor((e.x1 - x0) / bin); b++) cover[b]++; });
+    const allow = Math.max(1, Math.round(words.length * 0.01));
+    const cuts = [];
+    for (let b = 0; b < nb;) {
+      if (cover[b] > allow) { b++; continue; }
+      let e = b; while (e < nb && cover[e] <= allow) e++;
+      const gx0 = x0 + b * bin, gx1 = x0 + e * bin;
+      // łam: szeroka przerwa w środku strony, z tekstem po obu stronach
+      if (gx1 - gx0 >= cw * 3.5 && gx0 - x0 > (x1 - x0) * 0.2 && x1 - gx1 > (x1 - x0) * 0.2) {
+        const mid = (gx0 + gx1) / 2;
+        const left = words.filter(w => w.x1 <= mid).length, right = words.filter(w => w.x0 >= mid).length;
+        if (left >= 6 && right >= 6) cuts.push(mid);
       }
-      out.push(s);
+      b = e;
+    }
+    const cols = [];
+    const over = words.filter(w => cuts.some(c => w.x0 < c && w.x1 > c)); // np. tytuł nad łamami
+    if (over.length) cols.push(over);
+    const edges = [-Infinity].concat(cuts, [Infinity]);
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const ws = words.filter(w => !over.includes(w) && (w.x0 + w.x1) / 2 >= edges[k] && (w.x0 + w.x1) / 2 < edges[k + 1]);
+      if (ws.length) cols.push(ws);
+    }
+    const out = [];
+    cols.forEach((ws, ci) => {
+      if (ci && out.length && out[out.length - 1] !== '') out.push('');
+      // wiersze: słowa na tej samej wysokości
+      ws = ws.slice().sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1));
+      const rows = [];
+      for (const w of ws) {
+        const yc = (w.y0 + w.y1) / 2, r = rows[rows.length - 1];
+        if (r && Math.abs(r.yc - yc) < Math.min(r.h, w.y1 - w.y0) * 0.55) { r.els.push(w); r.y0 = Math.min(r.y0, w.y0); r.y1 = Math.max(r.y1, w.y1); }
+        else rows.push({ els: [w], yc, h: w.y1 - w.y0, y0: w.y0, y1: w.y1 });
+      }
+      const minX = Math.min(...ws.map(w => w.x0));
+      rows.forEach((r, k) => {
+        if (k && r.y0 - rows[k - 1].y1 > wh * 1.1) out.push('');
+        r.els.sort((a, b) => a.x0 - b.x0);
+        let line = '';
+        for (const e of r.els) {
+          const col = Math.max(0, Math.round((e.x0 - minX) / cw));
+          line += (col > line.length ? ' '.repeat(col - line.length) : (line ? ' ' : '')) + e.t;
+        }
+        out.push(line);
+      });
     });
     return out.join('\n');
   }

@@ -271,3 +271,9 @@ body.web .kt { height: calc(100dvh - 57px - env(safe-area-inset-top) - env(safe-
 .pkrow .pt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #p-title { font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); box-sizing: border-box; }
 .inp { display: block; width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); margin: 8px 0 0; }
+.addways { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.addway { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 2px; align-items: start; text-align: left; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 14px; padding: 12px; cursor: pointer; font: inherit; }
+.addway svg { grid-row: 1 / span 2; color: var(--acc); margin-top: 2px; }
+.addway b { font-size: 16px; }
+.addway span { font-size: 13px; color: var(--fg2); line-height: 1.35; }
+.addway:active { transform: scale(.98); }
