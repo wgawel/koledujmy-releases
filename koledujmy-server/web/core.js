@@ -46,11 +46,11 @@
     if (!QUAL_RE.test(rest)) return null;
     let qual = rest.replace('°', 'dim').replace(/^\+$/, 'aug').replace(/^M7$/, 'maj7');
     if (qual === 'dim' || qual === 'dim7') minor = false;
-    return { root: r.value, minor, qual, bass };
+    return { root: r.value, minor, qual, bass, acc: r.acc };
   }
 
   function parseRoot(t, notation) {
-    const m = /^([A-Ha-h])(isis|is|es|s(?![a-z])|#|b(?![a-z]))?(.*)$/.exec(t);
+    const m = /^([A-Ha-h])(isis|is|es|s(?![a-z])|s(?=maj|sus|add|dim)|#|b(?![a-z])|b(?=m|sus|add|dim|aug))?(.*)$/.exec(t);
     if (!m) return null;
     let letter = m[1], acc = m[2] || '', rest = m[3];
     // "s" jako bemol tylko po A/E (As, Es); "b" jako bemol tylko w zapisie międzynarodowym
@@ -60,26 +60,51 @@
     let value = rootValue(letter, acc, notation);
     if (/^[Bb]$/.test(letter) && acc === 'b') value = 10; // „Bb” zawsze jako B♭
     if (value === null) return null;
+    const mark = /^(is|#)$/.test(acc) ? '#' : acc ? 'b' : ''; // pisownia: krzyżyk albo bemol
     const minor = notation !== 'int' && letter === letter.toLowerCase();
     if (notation === 'int' && letter === letter.toLowerCase()) {
       // dopuszczamy małe litery jako moll także w zapisie międzynarodowym
-      return { value, minor: true, rest };
+      return { value, minor: true, rest, acc: mark };
     }
-    return { value, minor, rest };
+    return { value, minor, rest, acc: mark };
   }
 
-  /** Nazwa akordu po transpozycji. */
-  function chordName(c, notation, shift) {
-    const root = ((c.root + (shift || 0)) % 12 + 12) % 12;
+  /**
+   * Czy pisać As i Des zamiast Gis i Cis. Bez transpozycji zostaje pisownia ze śpiewnika. Po transpozycji decyduje
+   * otoczenie: akordy tonacji z bemolami (c, f, b, C, F, B, Es) albo z krzyżykami (cis, fis, gis, E, A, H).
+   * Przy remisie As, ale Cis. Zwraca { as, des }.
+   */
+  function flatNames(chords, shift) {
+    const seen = new Set();
+    const written = (shift || 0) % 12 ? [] : chords.filter(c => !c.minor && !/dim/.test(c.qual) && c.acc);
+    const pick = (v, guess) => { const c = written.find(x => x.root === v); return c ? c.acc === 'b' : guess; };
+    let flat = 0, sharp = 0;
+    for (const c of chords) {
+      if (/dim/.test(c.qual)) continue;
+      const k = ((c.root + (shift || 0)) % 12 + 12) % 12 + (c.minor ? 'm' : '');
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (['0', '5', '10', '3', '0m', '5m', '10m'].includes(k)) flat++;
+      else if (['4', '9', '11', '1m', '6m', '8m'].includes(k)) sharp++;
+    }
+    return { as: pick(8, flat >= sharp), des: pick(1, flat > sharp) };
+  }
+
+  /** Nazwa akordu po transpozycji. flats: wynik flatNames (bez niego zawsze Gis i Cis). */
+  function chordName(c, notation, shift, flats) {
+    const root = ((c.root + (shift || 0)) % 12 + 12) % 12, int = notation === 'int';
     let name;
+    // akord durowy albo bas: As/Des, gdy pieśń jest w bemolach; zmniejszone i molowe zostają z krzyżykiem
+    const flatOf = v => flats && v === 8 && flats.as ? (int ? 'Ab' : 'As') : flats && v === 1 && flats.des ? (int ? 'Db' : 'Des') : '';
     if (notation === 'int') {
-      name = INT_NAMES[root] + (c.minor ? 'm' : '') + c.qual;
+      name = (!c.minor && !/dim/.test(c.qual) && flatOf(root) || INT_NAMES[root]) + (c.minor ? 'm' : '') + c.qual;
     } else {
-      name = (c.minor ? PL_MINOR[root] : PL_NAMES[root]) + c.qual;
+      name = (c.minor ? PL_MINOR[root] : !/dim/.test(c.qual) && flatOf(root) || PL_NAMES[root]) + c.qual;
     }
     if (c.bass !== null && c.bass !== undefined) {
       const b = ((c.bass + (shift || 0)) % 12 + 12) % 12;
-      name += '/' + (notation === 'int' ? INT_NAMES[b] : PL_NAMES[b]);
+      const third = !c.minor && b === (root + 4) % 12 && [4, 9].includes(root); // E/Gis, A/Cis: tercja akordu, zawsze z krzyżykiem
+      name += '/' + (!third && flatOf(b) || (int ? INT_NAMES[b] : PL_NAMES[b]));
     }
     return name;
   }
@@ -454,8 +479,9 @@
     if (opts.chords === 'easy') { capo = bestCapo(song, shift); shift -= capo; }
     const easy = opts.chords === 'easy';
     const used = [];
+    const flats = flatNames(allChords(song), shift);
     const nameOf = c => {
-      const n = easy ? chordName(easyChord(c, shift), opts.notation, 0) : chordName(c, opts.notation, shift);
+      const n = easy ? chordName(easyChord(c, shift), opts.notation, 0, flats) : chordName(c, opts.notation, shift, flats);
       if (!used.includes(n)) used.push(n);
       return n;
     };
@@ -992,7 +1018,7 @@ Chwała na wysokości, | d G
 A pokój na ziemi. | C G C`;
 
   global.Kol = {
-    parseChord, chordName, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
+    parseChord, chordName, flatNames, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
     allChords, hasChords, easyChord, normalize, searchIndex, searchSongs, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
     PL_NAMES, INT_NAMES,
   };

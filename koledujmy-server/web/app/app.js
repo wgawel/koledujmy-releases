@@ -374,10 +374,10 @@
       format: { gchordfont: 'sans-serif 13 bold', vocalfont: 'sans-serif 13', annotationfont: 'sans-serif 12', titlefont: 'sans-serif 18 bold', subtitlefont: 'sans-serif 13', composerfont: 'sans-serif 11 italic' },
     });
     // Akordy w polskim zapisie (a, H, B…), jak w tekście
-    if (settings.notation === 'pl') $$('#abcout .abcjs-chord').forEach(t => {
-      const nodes = t.querySelectorAll('tspan').length ? t.querySelectorAll('tspan') : [t];
-      nodes.forEach(n => { const c = Kol.parseChord(n.textContent.trim().replace(/♯/g, '#').replace(/♭/g, 'b'), 'int'); if (c) n.textContent = Kol.chordName(c, 'pl', 0); });
-    });
+    const names = $$('#abcout .abcjs-chord').flatMap(t => t.querySelectorAll('tspan').length ? [...t.querySelectorAll('tspan')] : [t])
+      .map(n => [n, Kol.parseChord(n.textContent.trim().replace(/♯/g, '#').replace(/♭/g, 'b'), 'int')]).filter(x => x[1]);
+    const flats = Kol.flatNames(Kol.allChords(songFor(s)), prefs(s.id).t || 0); // As czy Gis: tak samo jak w tekście
+    if (settings.notation === 'pl') names.forEach(([n, c]) => { n.textContent = Kol.chordName(c, 'pl', 0, flats); });
   }
   let abcResize = null;
   window.addEventListener('resize', () => { clearTimeout(abcResize); abcResize = setTimeout(() => { if (view.name === 'song' && $('#abcout')) renderAbc(byId[view.id]); }, 200); });
@@ -537,7 +537,7 @@
     const c = Kol.parseChord(name, settings.notation);
     if (!c) return;
     const vs = voicingsFor(c);
-    const alt = settings.notation === 'pl' ? Kol.chordName(c, 'int', 0) : Kol.chordName(c, 'pl', 0);
+    const flat = /^(As|Ab|Des|Db)/.test(name), alt = Kol.chordName(c, settings.notation === 'pl' ? 'int' : 'pl', 0, { as: flat, des: flat });
     sheet(`<h2>${esc(name)} <small style="color:var(--fg2);font-weight:400">(${esc(alt)})</small></h2>
       <div class="diags">${vs.map(v => `<div class="d">${Kol.diagramSvg(v, { size: 110 })}<div class="lv">${v.level}${v.base > 1 ? ' · ' + v.base + '. próg' : ''}</div></div>`).join('') || '<p>Brak diagramu dla tego chwytu.</p>'}</div>
       <p style="color:var(--fg2);font-size:13px">${settings.instrument === 'ukulele' ? 'Ukulele w stroju G C E A (struny od lewej: G, C, E, A). ' : ''}○ – pusta struna, × – nie grać, pasek – barré.</p>`);
