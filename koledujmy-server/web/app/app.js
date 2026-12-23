@@ -332,7 +332,10 @@
   function variantOn(s) { if (!hasVariant(s)) return false; const v = prefs(s.id).v; return v === null || v === undefined ? variantDefault(s) : !!v; }
   function songFor(s) { return variantOn(s) ? Kol.applyVariant(s.song, 0) : s.song; }
   /** O ile półtonów przestawić akordy, żeby pasowały do nut (null = nie trzeba). */
-  function notesShift(s) { const tr = s.notes && parseInt(s.notes.tr, 10); return tr ? ((tr + 18) % 12) - 6 : null; }
+  // Pieśń z zapisem ABC może mieć też skan oryginału (do porównania); zapis ABC jest już w tonacji akordów.
+  let scanOf = null;
+  const abcOn = s => !!s.song.abc && !(s.notes && scanOf === s.id);
+  function notesShift(s) { if (s.song.abc) return null; const tr = s.notes && parseInt(s.notes.tr, 10); return tr ? ((tr + 18) % 12) - 6 : null; }
   function hasNotes(s) { return !!(s.song.abc || s.notes); }
   function notesOn(s) { if (!hasNotes(s)) return false; const n = prefs(s.id).n; return n === null || n === undefined ? !!settings.notesMode : !!n; }
   // Prędkość autoprzewijania: poziom 1–30 na skali wykładniczej (każdy krok ≈ +15%).
@@ -377,16 +380,17 @@
   window.addEventListener('resize', () => { clearTimeout(abcResize); abcResize = setTimeout(() => { if (view.name === 'song' && $('#abcout')) renderAbc(byId[view.id]); }, 200); });
 
   function notesHtml(s) {
-    if (s.song.abc) {
+    const swap = s.song.abc && s.notes ? `<div class="nswap"><button class="btn sec2 sm" id="nswap">${abcOn(s) ? 'Pokaż skan oryginału' : 'Wróć do nut dopasowanych do akordów'}</button></div>` : '';
+    if (abcOn(s)) {
       const txt = Kol.renderSong(s.song, { chords: 'hide', notation: settings.notation }).html;
       return `<div class="notes abc" id="notes"><div id="abcout" class="abcout" role="img" aria-label="Nuty: ${esc(s.song.title)}"><div class="nload">Wczytuję nuty…</div></div>
-        <div class="wrap"><div class="song no-chords abctext">${txt}</div></div></div>`;
+        <div class="wrap"><div class="song no-chords abctext">${txt}</div></div>${swap}</div>`;
     }
     const n = s.notes;
     let imgs = '';
     for (let i = 1; i <= n.n; i++) imgs += `<div class="npage" data-np="${i}"><div class="nload">Wczytuję nuty…</div></div>`;
     return `<div class="notes" id="notes" style="--nz:${settings.notesZoom}%"><div class="nwrap">${imgs}</div>
-      ${n.t && Kol.normalize(n.t) !== Kol.normalize(s.song.title) ? '<div class="nsrc">Nuty: „' + esc(n.t) + '”</div>' : ''}</div>`;
+      ${n.t && Kol.normalize(n.t) !== Kol.normalize(s.song.title) ? '<div class="nsrc">Nuty: „' + esc(n.t) + '”</div>' : ''}${swap}</div>`;
   }
   async function noteObjectUrl(url, cacheOnly) {
     if (!('caches' in window)) { if (cacheOnly) return null; return url; }
@@ -420,7 +424,7 @@
   }
   async function downloadAllNotes() {
     if (notesDl) return;
-    const all = songs.filter(x => x.notes);
+    const all = songs.filter(x => x.notes && !x.song.abc); // zapis ABC jest w samej pieśni
     const urls = []; all.forEach(x => { for (let i = 1; i <= x.notes.n; i++) urls.push(noteUrl(x, i)); });
     notesDl = { done: 0, total: urls.length, failed: 0 };
     const upd = () => { const e = $('#notesdl'); if (e) e.textContent = notesDl ? `Pobieram nuty… ${notesDl.done}/${notesDl.total}` : ''; };
@@ -474,7 +478,7 @@
       ${capoInfo.length || s.song.source ? `<div class="meta">${capoInfo.join('')}${s.song.source ? '<div>' + esc(s.song.source) + '</div>' : ''}</div>` : ''}${varBox}${strumBox}
       ${r.html}</div></div>`}</main>
       <div class="tools">${nm ? '' : chordsPanel}${speedPanel}<div class="row${nm ? '' : ' txt'}">
-        ${nm && !s.song.abc ? '' : `<div class="grp"><button class="ib" data-tr="-1" aria-label="Obniż">${icon('minus')}</button><span class="v">${r.hasChords ? (p.t > 0 ? '+' + p.t : p.t) : '—'}</span><button class="ib" data-tr="1" aria-label="Podwyższ">${icon('plus')}</button></div>
+        ${nm && !abcOn(s) ? '' : `<div class="grp"><button class="ib" data-tr="-1" aria-label="Obniż">${icon('minus')}</button><span class="v">${r.hasChords ? (p.t > 0 ? '+' + p.t : p.t) : '—'}</span><button class="ib" data-tr="1" aria-label="Podwyższ">${icon('plus')}</button></div>
         ${nm ? '' : `<button class="btn sm sec2" id="mode" ${r.hasChords ? '' : 'disabled'}>${modeLabel}</button>`}`}
         ${hasNotes(s) ? `<button class="ib${nm ? ' on' : ''}" id="pnotes" aria-label="${nm ? 'Pokaż tekst' : 'Pokaż nuty'}">${icon('note')}</button>` : ''}
         ${nm ? '' : `<button class="ib${panel === 'chords' ? ' on' : ''}" id="pchords" aria-label="Chwyty" ${r.hasChords ? '' : 'disabled'}>${icon('guitar')}</button>`}
@@ -914,7 +918,7 @@
         ${native.has ? `<div class="setrow"><div>Klawisze głośności przewijają<div class="d">bez autoprzewijania: strona w dół/górę; z nim: prędkość</div></div>${sw('volumeKeys')}</div>` : ''}</div>
       <div class="card"><h2>Nuty</h2>
         <div class="setrow"><div>Tryb z nutami<div class="d">pokazuj nuty zamiast tekstu z akordami, gdy pieśń je ma (${notesInfo()}); przycisk ♪ przy pieśni przełącza widok</div></div>${sw('notesMode')}</div>
-        <div class="setrow"><div>Nuty bez internetu<div class="d">otwarte nuty zapisują się same; możesz też pobrać wszystkie naraz (ok. 13 MB)</div></div></div>
+        <div class="setrow"><div>Nuty bez internetu<div class="d">otwarte nuty zapisują się same; możesz też pobrać wszystkie naraz (kilka MB)</div></div></div>
         <div class="btns"><button class="btn sec2 sm" id="s-notesdl">Pobierz wszystkie nuty</button><span id="notesdl" class="d"></span></div></div>
       <div class="card"><h2>Wspólne śpiewanie</h2>
         <label class="f">Twoje imię (widzą je goście)</label><input type="text" id="set-host" value="${esc(settings.hostName)}"></div>
@@ -1055,6 +1059,7 @@
     });
     $('#pnotes')?.addEventListener('click', () => { const s = byId[id]; const on = !notesOn(s); setPref(id, 'n', on === !!settings.notesMode ? null : on); render(); window.scrollTo(0, 0); });
     if ($('#abcout')) renderAbc(byId[id]); else if ($('#notes')) loadNotes(byId[id]);
+    $('#nswap')?.addEventListener('click', () => { scanOf = scanOf === id ? null : id; render(); });
     $('#auto').onclick = () => { if (auto.on) { stopAutoscroll(); updateAutoBtn(); } else startAutoscroll(); };
     $('#songmenu').onclick = songMenu;
     $('#cast')?.addEventListener('click', () => { Session.show(id, prefs(id).t); $('#cast').classList.add('on'); toast('Goście widzą tę pieśń'); });

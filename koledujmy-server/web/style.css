@@ -197,6 +197,7 @@ body.tv .tvcols .sec { break-inside: avoid; }
 .notes .npage img { display: block; width: 100%; height: auto; border-radius: 6px; }
 .notes .nload { color: #666; font-size: 14px; padding: 24px 16px; text-align: center; }
 .notes .nload.err { color: #a33; }
+.notes .nswap { text-align: center; padding: 10px 16px 18px; }
 .notes .nsrc { color: var(--fg2); font-size: 12px; text-align: center; padding: 4px 16px; }
 :root[data-theme="dark"] .notes .npage { background: #111; }
 :root[data-theme="dark"] .notes .npage img { filter: invert(.88) hue-rotate(180deg); }
