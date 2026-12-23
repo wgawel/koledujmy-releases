@@ -86,6 +86,7 @@
       search: Kol.normalize(song.title + ' ' + song.subtitle + ' ' + Kol.firstLyrics(song, 3) + ' ' + cho.replace(/\{(start_of_abc|soa)[^}]*\}[\s\S]*?\{(end_of_abc|eoa)\}/gi, '').replace(/\[[^\]]*\]|\{[^}]*\}|\|.*$/gm, '')),
       christmas: /kol|boże|boze|narodz|pastor|christmas|navidad|natale/i.test(song.category) || src === 'sem' || src === 'wyw',
       advent: /adwent|advent/i.test(song.category),
+      popular: /\{tags?:[^}]*popularne/i.test(original || cho), // {tags: popularne} w pliku pieśni
     };
   }
   loadSongs();
@@ -210,12 +211,18 @@
 
   // ---------- Lista ----------
   const FILTERS = [
-    ['all', 'Wszystkie'], ['recent', '🕘 Ostatnie'], ['fav', '★ Ulubione'], ['xmas', 'Kolędy'], ['advent', 'Adwent'], ['pl', 'Po polsku'], ['foreign', 'Inne języki'],
+    ['all', 'Wszystkie'], ['pop', 'Najpopularniejsze'], ['recent', '🕘 Ostatnie'], ['fav', '★ Ulubione'], ['chords', 'Z akordami'], ['notes', 'Z nutami'], ['xmas', 'Kolędy'], ['advent', 'Adwent'], ['pl', 'Po polsku'], ['foreign', 'Inne języki'],
     ['sem', 'Seminarium RM'], ['neo', 'Neokatechumenat'], ['u', 'Moje'],
   ];
   let listFilter = store.get('filter', 'all');
   if (!FILTERS.some(f => f[0] === listFilter)) listFilter = 'all';
   let listQuery = '';
+  // starszy zestaw pieśni nie ma oznaczeń „popularne” – wtedy nie pokazujemy pustego filtra
+  function filtersNow() {
+    const list = FILTERS.filter(([k]) => k !== 'pop' || songs.some(s => s.popular));
+    if (!list.some(f => f[0] === listFilter)) listFilter = 'all';
+    return list;
+  }
   function filtered() {
     const q = Kol.normalize(listQuery).trim();
     const words = q.split(/\s+/).filter(Boolean);
@@ -225,6 +232,9 @@
     return songs.filter(s => {
       switch (listFilter) {
         case 'fav': if (!favs.has(s.id)) return false; break;
+        case 'pop': if (!s.popular) return false; break;
+        case 'chords': if (!Kol.hasChords(s.song)) return false; break;
+        case 'notes': if (!hasNotes(s)) return false; break;
         case 'xmas': if (!s.christmas) return false; break;
         case 'advent': if (!s.advent) return false; break;
         case 'pl': if ((s.song.language || 'pl') !== 'pl') return false; break;
@@ -247,6 +257,7 @@
       <button class="ib star${favs.has(s.id) ? ' on' : ''}" data-fav="${esc(s.id)}" aria-label="Ulubione">${icon('star', favs.has(s.id) ? '' : 'fill="none" stroke="currentColor" stroke-width="1.6"')}</button></li>`;
   }
   function renderList() {
+    const chips = filtersNow();
     const list = filtered();
     return `<div class="top"><h1><span class="brand">Kolędujmy</span><small>${songs.length} pieśni${Session.active ? ' · sesja: ' + Session.guestCount + ' os.' : ''}</small></h1>
       <button class="ib${Session.active ? ' on' : ''}" data-go="session" aria-label="Wspólne śpiewanie">${icon('group')}${Session.pending() ? `<span class="badge">${Session.pending()}</span>` : ''}</button>
@@ -256,7 +267,7 @@
       <button class="ib" data-go="settings" aria-label="Ustawienia">${icon('settings')}</button></div>
       <main><div class="wrap">
       <div class="search">${icon('search', 'width="20" height="20" style="opacity:.6"')}<input id="q" type="search" placeholder="Szukaj tytułu lub słów…" value="${esc(listQuery)}" autocomplete="off"></div>
-      <div class="chips">${FILTERS.map(([k, n]) => `<button class="chip${listFilter === k ? ' on' : ''}" data-filter="${k}">${n}</button>`).join('')}</div>
+      <div class="chips">${chips.map(([k, n]) => `<button class="chip${listFilter === k ? ' on' : ''}" data-filter="${k}">${n}</button>`).join('')}</div>
       <div class="count">${list.length === songs.length ? '' : list.length + ' z ' + songs.length}</div>
       <ul class="list" id="list">${listBody(list)}</ul>
       </div></main>`;
