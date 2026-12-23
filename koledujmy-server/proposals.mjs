@@ -10,6 +10,14 @@ const OPTIONS_FILE = process.env.OPTIONS_FILE || join(DATA_DIR, 'options.json');
 const MAX_CHO = 60 * 1024;
 const MAX_PENDING = 500;
 
+// Adres panelu w powiadomieniu pochodzi z konfiguracji, a nie z nagłówków żądania:
+// propozycję może wysłać każdy, więc nagłówek Host/X-Forwarded-Host mógłby podstawić cudzy adres.
+const DEFAULT_URL = 'https://koledujmy.gaw.ovh';
+function publicUrl(v) {
+  try { const u = new URL(String(v || '').trim() || DEFAULT_URL); if (/^https?:$/.test(u.protocol)) return u.origin + u.pathname.replace(/\/+$/, ''); } catch (e) { /* zły adres w konfiguracji */ }
+  return DEFAULT_URL;
+}
+
 export async function options() {
   let o = {};
   try { o = JSON.parse(await readFile(OPTIONS_FILE, 'utf8')); } catch (e) { /* brak pliku poza HA */ }
@@ -20,6 +28,7 @@ export async function options() {
     github_repo: (o.github_repo && o.github_repo !== 'wgawel/koledujmy' ? o.github_repo : '') || process.env.KOL_GITHUB_REPO || 'wgawel/koledujmy-songs',
     github_branch: o.github_branch || process.env.KOL_GITHUB_BRANCH || 'main',
     notify_service: o.notify_service || process.env.NOTIFY_SERVICE || '',
+    public_url: publicUrl(o.public_url || process.env.PUBLIC_URL),
   };
 }
 
@@ -137,8 +146,7 @@ export async function handleProposals(req, res, url) {
         author: clean(b.author, 60).trim(), note: clean(b.note, 1000).trim(), app: clean(b.app, 40),
       };
       await save(item);
-      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-      notify(item, `https://${host}/admin#${item.id}`);
+      notify(item, `${(await options()).public_url}/admin#${item.id}`);
       return json(res, 200, { ok: true, id: item.id }), true;
     }
     if (p.startsWith('/api/admin/')) {

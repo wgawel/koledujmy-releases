@@ -30,6 +30,8 @@ Konfiguracja dodatku:
 - `github_repo`, `github_branch` – repozytorium i gałąź z pieśniami (domyślnie `wgawel/koledujmy-songs`, `main`).
 - `notify_service` – opcjonalnie usługa powiadomień, np. `notify.mobile_app_moj_telefon`
   (powiadomienie w panelu HA pojawia się zawsze).
+- `public_url` – adres tej strony widoczny z internetu; prowadzi do niego link w powiadomieniu
+  (domyślnie `https://koledujmy.gaw.ovh`).
 
 Przyjęcie propozycji zapisuje plik `songs/…/….cho` w repozytorium; nowe pieśni trafiają do `songs/nad/`.
 Po zbudowaniu zestawu pieśni (kilka minut) aplikacje pobiorą zmianę same.

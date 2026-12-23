@@ -450,7 +450,8 @@
     if (show && opts.repeatChords) {
       for (const s of song.sections) {
         const g = groupOf(s);
-        if (!patterns[g] && sectionHasChords(s)) patterns[g] = s.lines.filter(l => !l.comment);
+        // wzorem jest pierwsza sekcja z akordami i tekstem (wstęp „| C F G” się nie liczy)
+        if (!patterns[g] && sectionHasChords(s) && s.lines.some(l => !l.comment && lineText(l).trim())) patterns[g] = s.lines.filter(l => !l.comment);
       }
     }
 

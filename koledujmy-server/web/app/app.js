@@ -315,8 +315,13 @@
   function prefs(id) { return Object.assign({ t: 0, l: settings.speedLevel, c: null, n: null, v: null }, songPrefs[id] || {}); }
   // Wariant akordów (np. „Prostsze akordy”) – tylko gdy pieśń go ma
   function hasVariant(s) { return !!(s.song.variants && s.song.variants.length); }
-  function variantOn(s) { if (!hasVariant(s)) return false; const v = prefs(s.id).v; return v === null || v === undefined ? !!settings.simpleChords : !!v; }
+  // „Prostsze akordy” z ustawień dotyczą tylko wersji uproszczonych, nie innych melodii
+  function simpleVariant(s) { return hasVariant(s) && /prost/i.test(s.song.variants[0].name || ''); }
+  function variantDefault(s) { return simpleVariant(s) && !!settings.simpleChords; }
+  function variantOn(s) { if (!hasVariant(s)) return false; const v = prefs(s.id).v; return v === null || v === undefined ? variantDefault(s) : !!v; }
   function songFor(s) { return variantOn(s) ? Kol.applyVariant(s.song, 0) : s.song; }
+  /** O ile półtonów przestawić akordy, żeby pasowały do nut (null = nie trzeba). */
+  function notesShift(s) { const tr = s.notes && parseInt(s.notes.tr, 10); return tr ? ((tr + 18) % 12) - 6 : null; }
   function hasNotes(s) { return !!(s.song.abc || s.notes); }
   function notesOn(s) { if (!hasNotes(s)) return false; const n = prefs(s.id).n; return n === null || n === undefined ? !!settings.notesMode : !!n; }
   // Prędkość autoprzewijania: poziom 1–30 na skali wykładniczej (każdy krok ≈ +15%).
@@ -430,8 +435,11 @@
     const capoInfo = [];
     if (mode === 'easy' && r.capo) capoInfo.push(`<span class="capo">Kapodaster: ${r.capo}. próg</span>`);
     if (mode !== 'easy' && s.song.capo) capoInfo.push(`<span class="capo">Kapodaster: ${s.song.capo}. próg (wg źródła)</span>`);
-    if (p.t) capoInfo.push(`<span class="capo">Transpozycja ${p.t > 0 ? '+' : ''}${p.t}</span>`);
-    const varBox = hasVariant(s) && mode !== 'hide' && r.hasChords ? `<div class="varsw" role="group" aria-label="Wersja akordów"><button class="${vOn ? '' : 'on'}" data-var="0">Pełne akordy</button><button class="${vOn ? 'on' : ''}" data-var="1">${esc(s.song.variants[0].name)}</button></div>` : '';
+    // nuty bywają w innej tonacji niż akordy w tekście – przycisk przestawia akordy tak, żeby się zgadzały
+    const nt = notesShift(s);
+    if (p.t && p.t !== nt) capoInfo.push(`<span class="capo">Transpozycja ${p.t > 0 ? '+' : ''}${p.t}</span>`);
+    if (nt !== null && r.hasChords && mode !== 'hide') capoInfo.push(p.t === nt ? '<button class="capo tonotes on" id="tonotes" data-t="0">Tonacja jak w nutach · cofnij</button>' : `<button class="capo tonotes" id="tonotes" data-t="${nt}">Dopasuj akordy do nut (${nt > 0 ? '+' : '−'}${Math.abs(nt)})</button>`);
+    const varBox = hasVariant(s) && mode !== 'hide' && r.hasChords ? `<div class="varsw" role="group" aria-label="Wersja akordów"><button class="${vOn ? '' : 'on'}" data-var="0">${simpleVariant(s) ? 'Pełne akordy' : 'Wersja podstawowa'}</button><button class="${vOn ? 'on' : ''}" data-var="1">${esc(s.song.variants[0].name)}</button></div>` : '';
     const strumBox = s.song.strum && mode !== 'hide' ? `<button class="strumbox" id="strumhelp" aria-label="Bicie – wyjaśnienie"><span class="lbl">Bicie${s.song.time ? ' · ' + esc(s.song.time) : ''}</span>${Kol.strumHtml(s.song.strum, s.song.time)}${s.song.strumNote ? `<span class="note">${esc(s.song.strumNote)}</span>` : ''}</button>` : '';
     const live = Session.active && Session.current && Session.current.id === s.id;
     const modeLabel = { show: 'Akordy', easy: 'Łatwe', hide: 'Bez' }[mode];
@@ -891,7 +899,7 @@
         <div class="setrow"><div>Domyślnie</div>${seg('chords', [['show', 'Akordy'], ['easy', 'Łatwe'], ['hide', 'Bez']])}</div>
         <div class="setrow"><div>Diagramy chwytów<div class="d">ukulele w stroju G C E A</div></div>${seg('instrument', [['guitar', 'Gitara'], ['ukulele', 'Ukulele']])}</div>
         <div class="setrow"><div>Powtarzaj chwyty w kolejnych zwrotkach<div class="d">szare chwyty z pierwszej zwrotki i refrenu – także nad tekstem (według sylab)</div></div>${sw('repeatChords')}</div>
-        <div class="setrow"><div>Prostsze akordy, gdy są<div class="d">niektóre kolędy mają drugą wersję z mniejszą liczbą akordów (${songs.filter(hasVariant).length}); przełącznik jest też nad tekstem pieśni</div></div>${sw('simpleChords')}</div>
+        <div class="setrow"><div>Prostsze akordy, gdy są<div class="d">niektóre kolędy mają drugą wersję z mniejszą liczbą akordów (${songs.filter(simpleVariant).length}); przełącznik jest też nad tekstem pieśni</div></div>${sw('simpleChords')}</div>
         ${native.has ? `<div class="setrow"><div>Klawisze głośności przewijają<div class="d">bez autoprzewijania: strona w dół/górę; z nim: prędkość</div></div>${sw('volumeKeys')}</div>` : ''}</div>
       <div class="card"><h2>Nuty</h2>
         <div class="setrow"><div>Tryb z nutami<div class="d">pokazuj nuty zamiast tekstu z akordami, gdy pieśń je ma (${notesInfo()}); przycisk ♪ przy pieśni przełącza widok</div></div>${sw('notesMode')}</div>
@@ -999,12 +1007,13 @@
   }
   function bindSong() {
     const id = view.id;
-    $$('[data-tr]').forEach(b => b.onclick = () => {
-      const t = ((prefs(id).t + parseInt(b.dataset.tr, 10)) + 18) % 12 - 6;
+    const setTranspose = t => {
       setPref(id, 't', t);
       if (Session.active && Session.current && Session.current.id === id) { Session.current.t = t; Session.sendState(); }
       keepScroll(render);
-    });
+    };
+    $$('[data-tr]').forEach(b => b.onclick = () => setTranspose(((prefs(id).t + parseInt(b.dataset.tr, 10)) + 18) % 12 - 6));
+    $('#tonotes')?.addEventListener('click', e => { const t = parseInt(e.currentTarget.dataset.t, 10); setTranspose(t); toast(t ? 'Akordy w tonacji nut' : 'Akordy w tonacji śpiewnika'); });
     $('#mode')?.addEventListener('click', () => {
       const order = ['show', 'easy', 'hide']; const cur = prefs(id).c || settings.chords;
       const next = order[(order.indexOf(cur) + 1) % 3]; setPref(id, 'c', next);
@@ -1013,7 +1022,7 @@
     });
     $$('[data-var]').forEach(b => b.onclick = () => {
       const on = b.dataset.var === '1';
-      setPref(id, 'v', on === !!settings.simpleChords ? null : on);
+      setPref(id, 'v', on === variantDefault(byId[id]) ? null : on);
       if (Session.active && Session.current && Session.current.id === id) { Session.current.v = on; Session.sendState(); }
       keepScroll(render);
     });

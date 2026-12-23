@@ -1,5 +1,5 @@
 name: "Kolędujmy – serwer sesji"
-version: "1.0.54"
+version: "1.0.56-test"
 slug: koledujmy
 description: "Serwer sesji globalnej aplikacji Kolędujmy – wspólne śpiewanie kolęd przez internet"
 url: "https://github.com/wgawel/koledujmy-releases"
@@ -21,9 +21,11 @@ options:
   github_repo: "wgawel/koledujmy-songs"
   github_branch: "main"
   notify_service: ""
+  public_url: "https://koledujmy.gaw.ovh"
 schema:
   admin_password: password
   github_token: password
   github_repo: str
   github_branch: str
   notify_service: str
+  public_url: str?
