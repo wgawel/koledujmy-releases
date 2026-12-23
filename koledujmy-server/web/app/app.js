@@ -454,20 +454,22 @@
       <main>${nm ? notesHtml(s) : `<div class="wrap"><div class="song${mode === 'hide' ? ' no-chords' : ''}" id="songtext">
       ${capoInfo.length || s.song.source ? `<div class="meta">${capoInfo.join('')}${s.song.source ? '<div>' + esc(s.song.source) + '</div>' : ''}</div>` : ''}${varBox}${strumBox}
       ${r.html}</div></div>`}</main>
-      <div class="tools">${nm ? '' : chordsPanel}${speedPanel}<div class="row">
+      <div class="tools">${nm ? '' : chordsPanel}${speedPanel}<div class="row${nm ? '' : ' txt'}">
         ${nm && !s.song.abc ? '' : `<div class="grp"><button class="ib" data-tr="-1" aria-label="Obniż">${icon('minus')}</button><span class="v">${r.hasChords ? (p.t > 0 ? '+' + p.t : p.t) : '—'}</span><button class="ib" data-tr="1" aria-label="Podwyższ">${icon('plus')}</button></div>
         ${nm ? '' : `<button class="btn sm sec2" id="mode" ${r.hasChords ? '' : 'disabled'}>${modeLabel}</button>`}`}
         ${hasNotes(s) ? `<button class="ib${nm ? ' on' : ''}" id="pnotes" aria-label="${nm ? 'Pokaż tekst' : 'Pokaż nuty'}">${icon('note')}</button>` : ''}
         ${nm ? '' : `<button class="ib${panel === 'chords' ? ' on' : ''}" id="pchords" aria-label="Chwyty" ${r.hasChords ? '' : 'disabled'}>${icon('guitar')}</button>`}
-        <div class="grp"><button class="ib" data-fs="-1" aria-label="Mniejsza czcionka"><span style="font-size:13px;font-weight:700">A−</span></button><button class="ib" data-fs="1" aria-label="Większa czcionka"><span style="font-size:17px;font-weight:700">A+</span></button></div>
+        <div class="grp fsgrp"><button class="ib" data-fs="-1" aria-label="Mniejsza czcionka"><span style="font-size:13px;font-weight:700">A−</span></button><button class="ib" data-fs="1" aria-label="Większa czcionka"><span style="font-size:17px;font-weight:700">A+</span></button></div>
         <button class="ib${auto.on ? ' on' : ''}" id="auto" aria-label="Autoprzewijanie">${icon(auto.on ? 'pause' : 'play')}</button>
       </div></div>`;
   }
 
+  function changeFontSize(d) { settings.fontSize = Math.max(12, Math.min(40, settings.fontSize + d)); saveSettings(); applyTheme(); }
   function songMenu() {
     const s = byId[view.id];
     const inQueue = Session.active && Session.queue.some(q => q.id === s.id);
     sheet(`<h2>${esc(s.song.title)}</h2>
+      ${notesOn(s) ? '' : `<div class="setrow"><div>Wielkość tekstu</div><div class="grp"><button class="ib" data-mfs="-1" aria-label="Mniejsza czcionka">${icon('minus')}</button><span class="v" id="m-fsv">${settings.fontSize}</span><button class="ib" data-mfs="1" aria-label="Większa czcionka">${icon('plus')}</button></div></div>`}
       <div class="setrow"><div>Powtarzaj chwyty w kolejnych zwrotkach<div class="d">dopisuje (na szaro) chwyty z pierwszej zwrotki i refrenu</div></div><button class="switch${settings.repeatChords ? ' on' : ''}" id="m-rep"></button></div>
       ${Session.active ? `<div class="setrow"><div>Pokazuj gościom to, co otwieram</div><button class="switch${settings.followMe ? ' on' : ''}" id="m-follow"></button></div>` : ''}
       <div class="btns" style="flex-direction:column;align-items:stretch">
@@ -485,6 +487,7 @@
         savePrint(); closeSheet();
         toast(i >= 0 ? 'Usunięto z wydruku' : `Dodano do wydruku (${printList.length})`);
       });
+      $$('[data-mfs]', el).forEach(b => b.onclick = () => { changeFontSize(parseInt(b.dataset.mfs, 10)); el.querySelector('#m-fsv').textContent = settings.fontSize; });
       el.querySelector('#m-rep').addEventListener('click', e => {
         settings.repeatChords = !settings.repeatChords; saveSettings(); e.currentTarget.classList.toggle('on', settings.repeatChords);
         if (Session.active && Session.current) { Session.current.rep = settings.repeatChords; Session.sendState(); }
@@ -1028,7 +1031,7 @@
         if ($('#abcout')) renderAbc(byId[id]); else $('#notes').style.setProperty('--nz', settings.notesZoom + '%');
         return;
       }
-      settings.fontSize = Math.max(12, Math.min(40, settings.fontSize + d)); saveSettings(); applyTheme();
+      changeFontSize(d);
     });
     $('#pnotes')?.addEventListener('click', () => { const s = byId[id]; const on = !notesOn(s); setPref(id, 'n', on === !!settings.notesMode ? null : on); render(); window.scrollTo(0, 0); });
     if ($('#abcout')) renderAbc(byId[id]); else if ($('#notes')) loadNotes(byId[id]);
