@@ -1,4 +1,4 @@
-// Kolędujmy – serwer sesji globalnej: strona dla gości + przekaźnik WebSocket między prowadzącym a gośćmi.
+// Śpiewajmy – serwer sesji globalnej: strona dla gości + przekaźnik WebSocket między prowadzącym a gośćmi.
 // Ten sam protokół co serwer wbudowany w aplikację (sieć lokalna).
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -127,4 +127,4 @@ setInterval(() => {
 // Utrzymanie połączeń (proxy często zamyka bezczynne WebSockety)
 setInterval(() => { for (const ws of wss.clients) { try { ws.ping(); } catch (e) { /* */ } } }, 25000).unref();
 
-server.listen(PORT, () => console.log(`Kolędujmy: http://0.0.0.0:${PORT}  (strony: ${WEB_DIR})`));
+server.listen(PORT, () => console.log(`Śpiewajmy: http://0.0.0.0:${PORT}  (strony: ${WEB_DIR})`));

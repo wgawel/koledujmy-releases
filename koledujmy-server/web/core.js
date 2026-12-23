@@ -1,4 +1,4 @@
-/* Kolędujmy – rdzeń: format pieśni, akordy, transpozycja, renderowanie, diagramy chwytów.
+/* Śpiewajmy – rdzeń: format pieśni, akordy, transpozycja, renderowanie, diagramy chwytów.
  * Wspólny dla aplikacji (WebView) i strony gości. Bez zależności. */
 (function (global) {
   'use strict';
@@ -166,13 +166,13 @@
   }
 
   // ---------- Format pieśni (ChordPro + chwyty na końcu wiersza po „|”) ----------
-  const LABEL_RE = /^((?:K\.\s*W\.|\d{1,2}[.)]|[IVX]{1,4}\.|Ref(?:ren)?\.?:?|Rit\.?:?|Refrain:?|Chorus:?|Ref\s*:|K\.|W\.|Solo:?|Wszyscy:?|Insieme:?)\s+)/i;
+  const LABEL_RE = /^((?:K\.\s*W\.|↑[KW]\.|W[123]\.|[PD]\.|Kobiety:|Mężczyźni:|\d{1,2}[.)]|[IVX]{1,4}\.|Ref(?:ren)?\.?:?|Rit\.?:?|Refrain:?|Chorus:?|Ref\s*:|K\.|W\.|Solo:?|Wszyscy:?|Insieme:?)\s+)/i;
 
   /** „D DU DU | uwaga” → { strum, strumNote } */
   function parseStrum(val) { const k = val.indexOf('|'); return { strum: (k >= 0 ? val.slice(0, k) : val).trim(), strumNote: k >= 0 ? val.slice(k + 1).trim() : '' }; }
 
   function parseSong(text, extra) {
-    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], sections: [], abc: '', variants: [], raw: text };
+    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], songbook: [], number: 0, ref: '', alt: [], sections: [], abc: '', variants: [], raw: text };
     Object.assign(song, extra || {});
     const lines = String(text || '').replace(/\r/g, '').split('\n');
     let cur = null;
@@ -220,6 +220,10 @@
           case 'time': case 'metrum': song.time = val; break;
           case 'strum': case 'strumming': case 'bicie': Object.assign(song, parseStrum(val)); break;
           case 'tags': case 'tag': song.tags = val.split(/[,;]/).map(s => s.trim()).filter(Boolean); break;
+          case 'songbook': song.songbook = val.split(/[,;]/).map(s => s.trim()).filter(Boolean); break;
+          case 'number': song.number = parseInt(val, 10) || 0; break;
+          case 'ref': song.ref = val; break;
+          case 'alt': song.alt = val.split('|').map(s => s.trim()).filter(Boolean); break;
           case 'artist': case 'composer': case 'lyricist': case 'author': meta[name] = val; break;
           case 'start_of_chorus': case 'soc': startSection('chorus', val || 'Ref.'); explicit = true; break;
           case 'start_of_verse': case 'sov': startSection('verse', val); explicit = true; break;
@@ -509,7 +513,8 @@
       for (const l of s.lines) {
         if (l.comment) { html += `<div class="ln cm" data-li="${l.li}">${esc(l.text)}</div>`; continue; }
         const lab = l.label ? `<span class="lab">${esc(l.label)}</span>` : '';
-        const allCaps = /[A-ZĄĆĘŁŃÓŚŹŻ]{3}/.test(lineText(l)) && lineText(l) === lineText(l).toUpperCase();
+        const sung = lineText(l).replace(/\s*\((?:\d+x|bis)[^)]*\)\s*$/, ''); // „(bis W)” na końcu nie zmienia części wszystkich w część kantora
+        const allCaps = /[A-ZĄĆĘŁŃÓŚŹŻ]{3}/.test(sung) && sung === sung.toUpperCase();
         const pl = useRepeat ? useRepeat[ci % useRepeat.length] : null;
         const mapped = pl && pl.parts.some(p => p.chord || p.chords) ? mapLineChords(pl, l) : null;
         const parts = mapped || l.parts;
@@ -734,7 +739,8 @@
   // Indeks pieśni: spacja na początku i końcu pozwala szukać całych słów zwykłym includes().
   function searchIndex(song, lyrics) {
     const pad = s => ' ' + searchText(s) + ' ';
-    return { title: pad(song.title), sub: pad(song.subtitle), first: pad(firstLyrics(song, 3)), all: pad([song.title, song.subtitle, firstLyrics(song, 3), lyrics || ''].join(' ')) };
+    const sub = [song.subtitle, (song.alt || []).join(' · ')].filter(Boolean).join(' · '); // inne tytuły pieśni szukamy jak podtytuł
+    return { title: pad(song.title), sub: pad(sub), first: pad(firstLyrics(song, 3)), all: pad([song.title, sub, firstLyrics(song, 3), lyrics || ''].join(' ')) };
   }
   // Trafność: 0 = nie pasuje; im więcej, tym lepiej. Tytuł przed początkiem tekstu, dokładna fraza przed rozrzuconymi słowami.
   function searchScore(ix, q, words) {
@@ -826,6 +832,32 @@
     const out = [];
     for (const s of song.sections) for (const l of s.lines) { if (!l.comment) { out.push(lineText(l)); if (out.length >= (n || 1)) return out.join(' / '); } }
     return out.join(' / ');
+  }
+
+  // ---------- Śpiewniki i odsyłacze biblijne ----------
+  const BOOKS = [
+    { id: 'koledy', name: 'Kolędy', full: 'Kolędy i pastorałki' },
+    { id: 'neo', name: 'Droga', full: 'Śpiewy Drogi Neokatechumenalnej', locked: true },
+    { id: 'ognisko', name: 'Ognisko', full: 'Piosenki do ogniska' },
+  ];
+  /** Śpiewniki, do których należy pieśń: pole {songbook: …}, a bez niego decyduje folder. */
+  function booksOf(song, id) {
+    const own = (song.songbook || []).filter(b => BOOKS.some(x => x.id === b));
+    if (own.length) return own;
+    const dir = String(id || '').split('/')[0];
+    return [dir === 'neo' ? 'neo' : dir === 'ogn' ? 'ognisko' : 'koledy'];
+  }
+  /** „Ps 42–43; Iz 12, 1nn” → [{ book: 'Ps', from: 42, to: 43 }, { book: 'Iz', from: 12, to: 12 }]: rozdziały, bez wersetów. */
+  function parseRefs(text) {
+    const out = [];
+    const re = /((?:[1-3]\s?)?[A-ZŁŚŻ][a-ząćęłńóśźż]*)\s*(\d+)(?:\s*[-–—]\s*(\d+)(?!\s*,))?/g;
+    let m; while ((m = re.exec(String(text || '')))) out.push({ book: m[1].replace(/\s/g, '').toLowerCase(), from: +m[2], to: m[3] && +m[3] >= +m[2] ? +m[3] : +m[2] });
+    return out;
+  }
+  /** Czy pieśń (pole ref) opiera się na podanym miejscu biblijnym, np. „Ps 23” albo „Ps 23, 1-6”. */
+  function matchesRef(songRef, wanted) {
+    const a = parseRefs(songRef), b = parseRefs(wanted);
+    return b.some(w => a.some(x => x.book === w.book && x.from <= w.to && w.from <= x.to));
   }
 
   function slugify(s) { return normalize(s).trim().replace(/\s+/g, '-').slice(0, 60) || 'piesn'; }
@@ -982,7 +1014,7 @@
     return out.join('\n');
   }
 
-  const AI_PROMPT = `Przepisz pieśń z załączonego zdjęcia, zrzutu ekranu lub tekstu do formatu śpiewnika „Kolędujmy” (odmiana ChordPro). Zwróć WYŁĄCZNIE gotowy tekst w jednym bloku kodu, bez komentarzy.
+  const AI_PROMPT = `Przepisz pieśń z załączonego zdjęcia, zrzutu ekranu lub tekstu do formatu śpiewnika „Śpiewajmy” (odmiana ChordPro). Zwróć WYŁĄCZNIE gotowy tekst w jednym bloku kodu, bez komentarzy.
 
 Zasady formatu:
 1. Nagłówek – każda dyrektywa w osobnym wierszu:
@@ -1020,6 +1052,6 @@ A pokój na ziemi. | C G C`;
   global.Kol = {
     parseChord, chordName, flatNames, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
     allChords, hasChords, easyChord, normalize, searchIndex, searchSongs, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
-    PL_NAMES, INT_NAMES,
+    PL_NAMES, INT_NAMES, BOOKS, booksOf, parseRefs, matchesRef,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,4 +1,4 @@
-/* Kolędujmy – wspólne style aplikacji i strony gości */
+/* Śpiewajmy – wspólne style aplikacji i strony gości */
 :root {
   --bg: #fbf7ef; --bg2: #f3ecdf; --card: #fffdf8; --fg: #2a2118; --fg2: #6f6252; --line: #e3d8c5;
   --acc: #a3242f; --acc-fg: #fff; --gold: #b07d1a; --chord: #a3242f; --chip: #efe5d3; --shadow: 0 1px 3px rgba(60,40,10,.12);
@@ -24,6 +24,7 @@ a { color: var(--acc); }
 .top h1 { font-family: "Noto Serif", Georgia, serif; font-size: 20px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .top h1 small { display: block; font-family: system-ui, sans-serif; font-size: 12px; color: var(--fg2); font-weight: 400; }
 .brand { color: var(--acc); }
+@media (max-width: 420px) { .top:has(.brand) { gap: 2px; padding-right: 6px; } .top:has(.brand) .ib { width: 42px; } .brand { font-size: 18px; } }
 .ib { border: 0; background: transparent; width: 44px; height: 44px; border-radius: 22px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; position: relative; }
 .ib:active { background: var(--chip); }
 .ib svg { width: 24px; height: 24px; }
@@ -37,6 +38,14 @@ main { padding: 0 0 120px; }
 .search { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; margin: 12px 0 8px; }
 .search svg { width: 20px; height: 20px; flex: none; opacity: .6; }
 .search input { flex: 1; border: 0; background: transparent; color: var(--fg); font-size: 17px; padding: 12px 0; outline: none; min-width: 0; }
+.books { display: flex; background: var(--chip); border-radius: 14px; padding: 3px; margin: 12px 0 0; }
+.books button { flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent; border-radius: 11px; font-size: 16px; font-weight: 600; color: var(--fg2); cursor: pointer; }
+.books button.on { background: var(--card); color: var(--acc); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.refbar { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 4px 2px 8px; }
+.nr { display: inline-block; min-width: 1.9em; margin-right: 6px; color: var(--fg2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.others { list-style: none; padding: 20px 4px 6px; font-size: 14px; font-weight: 700; color: var(--fg2); border-bottom: 1px solid var(--line); }
+.inp.code { font-size: 20px; letter-spacing: .08em; text-transform: uppercase; }
+.empty p { margin: 0 0 12px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 18px; padding: 6px 12px; font-size: 14px; cursor: pointer; white-space: nowrap; }

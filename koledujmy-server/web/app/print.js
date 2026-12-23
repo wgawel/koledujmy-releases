@@ -1,4 +1,4 @@
-/* Kolędujmy – śpiewnik do druku: układ stron (A5/A4), dopasowanie każdej pieśni do jednej strony,
+/* Śpiewajmy – śpiewnik do druku: układ stron (A5/A4), dopasowanie każdej pieśni do jednej strony,
    opcjonalny spis treści. Wynik to dokument HTML z ustalonymi stronami, drukowany systemowo (lub do PDF). */
 (function () {
   'use strict';

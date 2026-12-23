@@ -1,4 +1,4 @@
-/* Kolędujmy – aplikacja prowadzącego (WebView w Androidzie; działa też w zwykłej przeglądarce do testów). */
+/* Śpiewajmy – aplikacja prowadzącego (WebView w Androidzie; działa też w zwykłej przeglądarce do testów). */
 (function () {
   'use strict';
   const $ = (s, r) => (r || document).querySelector(s);
@@ -37,11 +37,12 @@
   // ---------- Pamięć ----------
   const store = {
     get(k, d) { try { const v = localStorage.getItem('kol.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    del(k) { try { localStorage.removeItem('kol.' + k); } catch (e) { /* */ } },
     set(k, v) { try { localStorage.setItem('kol.' + k, JSON.stringify(v)); } catch (e) { toast('Nie udało się zapisać: ' + e.message); } },
   };
   const DEFAULTS = {
     theme: 'auto', notation: 'pl', chords: 'show', repeatChords: true, fontSize: 19, keepScreenOn: true, volumeKeys: true,
-    speedLevel: 10, serverUrl: 'https://koledujmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
+    books: ['koledy', 'ognisko'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://koledujmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
     notesMode: false, notesZoom: 100, simpleChords: false,
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
@@ -53,29 +54,48 @@
   let songPrefs = store.get('songPrefs', {}); // id -> {t, s, c}
 
   // ---------- Pieśni ----------
-  const SOURCE_NAMES = { neo: 'Neokatechumenat', sem: 'Seminarium RM', u: 'Moje', nad: 'Nadesłana' };
-  const SONGS_FORMAT = 1;
+  const SOURCE_NAMES = { sem: 'Seminarium RM', u: 'Moje', nad: 'Nadesłana' };
+  const SONGS_FORMAT = 2;
   // Pieśni i nuty z serwera śpiewnika (nie z publicznego GitHuba)
   const serverBase = () => (settings.serverUrl || 'https://koledujmy.gaw.ovh').replace(/\/+$/, '');
-  const SONGS_URL = ch => `${serverBase()}/songs/${ch}.json?t=${Date.now()}`;
-  let remoteSongs = store.get('remoteSongs', null); // { version, songs: [{id, cho}] } – pieśni pobrane bez aktualizacji aplikacji
-  function songBase() {
-    const bv = window.BUILTIN_SONGS_VERSION || 0;
-    if (remoteSongs && remoteSongs.version > bv && remoteSongs.songs && remoteSongs.songs.length) return { version: remoteSongs.version, songs: remoteSongs.songs, remote: true };
-    return { version: bv, songs: window.BUILTIN_SONGS || [], remote: false };
+  const channel = () => (settings.channel === 'test' ? 'test' : 'stable');
+
+  // Każdy śpiewnik to osobny plik. Śpiewnik zamknięty (locked) serwer podaje tylko z ważnym kodem,
+  // a do aplikacji nie jest wbudowany. Po unieważnieniu kodu aplikacja usuwa jego pieśni.
+  const BOOKS = Kol.BOOKS;
+  const bookInfo = id => BOOKS.find(b => b.id === id);
+  let device = store.get('device', null);
+  if (!device) { device = randomId(16); store.set('device', device); }
+  let codes = store.get('codes', {}); // śpiewnik -> kod
+  const unlocked = id => !bookInfo(id).locked || !!codes[id];
+  const codeHeaders = id => (codes[id] ? { 'x-code': codes[id], 'x-device': device } : {});
+  store.del('remoteSongs'); // dawny wspólny plik pieśni
+  const remote = {}; // śpiewnik -> { version, songs } pobrane bez aktualizacji aplikacji
+  for (const b of BOOKS) if (unlocked(b.id)) remote[b.id] = store.get('book.' + b.id, null);
+  function bookBase(id) {
+    const r = remote[id], bv = bookInfo(id).locked ? 0 : window.BUILTIN_SONGS_VERSION || 0;
+    if (r && r.version > bv && Array.isArray(r.songs)) return { version: r.version, songs: r.songs, remote: true };
+    return { version: bv, songs: bookInfo(id).locked ? [] : (window.BUILTIN_SONGS || []).filter(x => (x.books || ['koledy']).includes(id)), remote: false };
   }
+  const bookOn = id => settings.books.includes(id) && unlocked(id);
+  const booksNow = () => BOOKS.filter(b => bookOn(b.id));
   let songs = []; let byId = {};
   function loadSongs() {
-    const list = [];
-    const builtinIds = new Set();
-    for (const b of songBase().songs) {
-      builtinIds.add(b.id);
-      const cho = userSongs[b.id] || b.cho;
-      const s = makeSong(b.id, cho, b.id.split('/')[0], !!userSongs[b.id], b.cho);
+    const list = [], have = new Set();
+    for (const book of booksNow()) for (const b of bookBase(book.id).songs) {
+      if (have.has(b.id)) continue; // pieśń może być w dwóch śpiewnikach
+      have.add(b.id);
+      const s = makeSong(b.id, userSongs[b.id] || b.cho, b.id.split('/')[0], !!userSongs[b.id], b.cho);
       if (b.notes && b.notes.n) s.notes = b.notes;
       list.push(s);
     }
-    for (const id of Object.keys(userSongs)) if (!builtinIds.has(id)) list.push(makeSong(id, userSongs[id], 'u', false, null));
+    for (const id of Object.keys(userSongs)) {
+      if (have.has(id)) continue;
+      const s = makeSong(id, userSongs[id], 'u', false, null);
+      // własna wersja pieśni z zamkniętego śpiewnika znika razem z nim (wraca po wpisaniu kodu)
+      if (id.startsWith('neo/') && !unlocked('neo')) continue;
+      list.push(s);
+    }
     list.sort((a, b) => a.song.title.localeCompare(b.song.title, 'pl'));
     songs = list; byId = {}; list.forEach(s => { byId[s.id] = s; });
   }
@@ -84,8 +104,9 @@
     return {
       id, cho, src, modified, original, song,
       search: Kol.searchIndex(song, cho.replace(/\{(start_of_abc|soa)[^}]*\}[\s\S]*?\{(end_of_abc|eoa)\}/gi, '').replace(/\[[^\]]*\]|\{[^}]*\}|\|.*$/gm, '')),
-      christmas: /kol|boże|boze|narodz|pastor|christmas|navidad|natale/i.test(song.category) || src === 'sem' || src === 'wyw',
-      advent: /adwent|advent/i.test(song.category),
+      books: Kol.booksOf(song, id),
+      christmas: /kol|boże|boze|narodz|pastor|christmas|navidad|natale/i.test(song.category) || src === 'sem' || src === 'wyw' || song.tags.includes('Boże Narodzenie'),
+      advent: /adwent|advent/i.test(song.category) || song.tags.includes('Adwent'),
       popular: /\{tags?:[^}]*popularne/i.test(original || cho), // {tags: popularne} w pliku pieśni
     };
   }
@@ -210,80 +231,123 @@
   }
 
   // ---------- Lista ----------
-  const FILTERS = [
-    ['all', 'Wszystkie'], ['pop', 'Najpopularniejsze'], ['recent', '🕘 Ostatnie'], ['fav', '★ Ulubione'], ['chords', 'Z akordami'], ['notes', 'Z nutami'], ['xmas', 'Kolędy'], ['advent', 'Adwent'], ['pl', 'Po polsku'], ['foreign', 'Inne języki'],
-    ['sem', 'Seminarium RM'], ['neo', 'Neokatechumenat'], ['u', 'Moje'],
-  ];
-  let listFilter = store.get('filter', 'all');
-  if (!FILTERS.some(f => f[0] === listFilter)) listFilter = 'all';
+  const COMMON = [['all', 'Wszystkie'], ['recent', '🕘 Ostatnie'], ['fav', '★ Ulubione']];
+  const tagFilters = tags => tags.map(t => ['tag:' + t, t]);
+  const FILTERS = {
+    koledy: [COMMON[0], ['pop', 'Najpopularniejsze'], COMMON[1], COMMON[2], ['chords', 'Z akordami'], ['notes', 'Z nutami'], ['xmas', 'Kolędy'], ['advent', 'Adwent'], ['pl', 'Po polsku'], ['foreign', 'Inne języki'],
+      ['sem', 'Seminarium RM'], ['neo', 'Neokatechumenat'], ['u', 'Moje']],
+    neo: [...COMMON, ['cat:Prekatechumenat', 'Prekatechumenat'], ['cat:Katechumenat', 'Katechumenat'], ['cat:Wybranie', 'Wybranie'], ['cat:Pieśni liturgiczne', 'Liturgiczne'], ['psalm', 'Psalmy'],
+      ...tagFilters(['Adwent', 'Boże Narodzenie', 'Wielki Post', 'Pascha', 'Pentecoste', 'Maryjne', 'Dla dzieci', 'Na wejście', 'Znak pokoju', 'Łamanie chleba', 'Komunia z kielichem', 'Na zakończenie']),
+      ['notes', 'Z nutami'], ['u', 'Moje']],
+    ognisko: [...COMMON, ['pop', 'Najpopularniejsze'], ...tagFilters(['Harcerskie', 'Szanty', 'Turystyczne', 'Dla dzieci', 'Łatwe chwyty']), ['chords', 'Z akordami'], ['u', 'Moje']],
+  };
+  let book = store.get('book', 'koledy');
+  if (!bookOn(book)) book = (booksNow()[0] || BOOKS[0]).id;
+  const bookSongs = () => songs.filter(s => s.books.includes(book));
+  let bookFilters = store.get('filters', {}); // śpiewnik -> wybrany filtr
+  let listFilter = bookFilters[book] || 'all';
   let listQuery = '';
-  // starszy zestaw pieśni nie ma oznaczeń „popularne” – wtedy nie pokazujemy pustego filtra
+  let listRef = ''; // miejsce biblijne z odsyłacza (np. z Brewiarza+): „Ps 23”
+  function setFilter(f) { listFilter = f; bookFilters[book] = f; store.set('filters', bookFilters); }
+  function setBook(id) { book = id; store.set('book', id); listFilter = bookFilters[id] || 'all'; }
+  function passes(s, f) {
+    if (f.startsWith('tag:')) return s.song.tags.includes(f.slice(4));
+    if (f.startsWith('cat:')) return s.song.category === f.slice(4);
+    switch (f) {
+      case 'fav': return favs.has(s.id);
+      case 'pop': return s.popular;
+      case 'chords': return Kol.hasChords(s.song);
+      case 'notes': return hasNotes(s);
+      case 'xmas': return s.christmas;
+      case 'advent': return s.advent;
+      case 'psalm': return Kol.parseRefs(s.song.ref).some(r => r.book === 'ps');
+      case 'pl': return (s.song.language || 'pl') === 'pl';
+      case 'foreign': return (s.song.language || 'pl') !== 'pl';
+      case 'u': return s.src === 'u' || s.modified;
+      case 'sem': case 'neo': return s.src === f;
+      default: return true;
+    }
+  }
+  // Filtrów, do których nic nie pasuje, nie pokazujemy (np. „Szanty” w pustym śpiewniku)
   function filtersNow() {
-    const list = FILTERS.filter(([k]) => k !== 'pop' || songs.some(s => s.popular));
+    const all = bookSongs();
+    const list = FILTERS[book].filter(([k]) => ['all', 'recent', 'fav', 'u'].includes(k) || all.some(s => passes(s, k)));
     if (!list.some(f => f[0] === listFilter)) listFilter = 'all';
     return list;
   }
-  function filtered() {
-    if (listFilter === 'recent') {
-      return Kol.searchSongs(recent.map(r => byId[r.id]).filter(Boolean), listQuery);
-    }
-    return Kol.searchSongs(songs.filter(s => {
-      switch (listFilter) {
-        case 'fav': if (!favs.has(s.id)) return false; break;
-        case 'pop': if (!s.popular) return false; break;
-        case 'chords': if (!Kol.hasChords(s.song)) return false; break;
-        case 'notes': if (!hasNotes(s)) return false; break;
-        case 'xmas': if (!s.christmas) return false; break;
-        case 'advent': if (!s.advent) return false; break;
-        case 'pl': if ((s.song.language || 'pl') !== 'pl') return false; break;
-        case 'foreign': if ((s.song.language || 'pl') === 'pl') return false; break;
-        case 'trad': case 'sem': case 'neo': case 'kol': case 'wyw': case 'u': if (s.src !== listFilter && !(listFilter === 'u' && s.modified)) return false; break;
-        default: break;
-      }
-      return true;
-    }), listQuery);
+  // Sam numer w śpiewniku Drogi otwiera listę od pieśni o tym numerze
+  function byNumber(list, q) {
+    const n = book === 'neo' && /^\s*\d{1,3}\s*$/.test(q) ? parseInt(q, 10) : 0;
+    const s = n && list.find(x => x.song.number === n);
+    return s ? [s, ...Kol.searchSongs(list.filter(x => x !== s), q)] : null;
   }
-  function itemHtml(s) {
-    const tags = [];
+  function filtered() {
+    if (listRef) return songs.filter(s => Kol.matchesRef(s.song.ref, listRef));
+    const all = bookSongs();
+    if (listFilter === 'recent') return Kol.searchSongs(recent.map(r => byId[r.id]).filter(s => s && s.books.includes(book)), listQuery);
+    return byNumber(all, listQuery) || Kol.searchSongs(all.filter(s => passes(s, listFilter)), listQuery);
+  }
+  // Trafienia z pozostałych śpiewników, pod wynikami z otwartego
+  const OTHER_MAX = 15;
+  function otherHits() {
+    if (!listQuery.trim() || listRef) return [];
+    return Kol.searchSongs(songs.filter(s => !s.books.includes(book)), listQuery).slice(0, OTHER_MAX);
+  }
+  function itemHtml(s, other) {
+    const tags = other ? [bookInfo(s.books[0]).name] : [];
     if (s.modified) tags.push('zmieniona');
     if (!Kol.hasChords(s.song)) tags.push('bez chwytów');
     if (s.notes || s.song.abc) tags.push('nuty');
     let sub = [s.song.subtitle, SOURCE_NAMES[s.src]].filter(Boolean).join(' · ');
     if (listFilter === 'recent') { const r = recent.find(x => x.id === s.id); if (r) sub = whenText(r.at) + (sub ? ' · ' + sub : ''); }
-    return `<li class="item" data-id="${esc(s.id)}"><div class="main" data-open="${esc(s.id)}"><div class="t">${esc(s.song.title)}</div>
+    return `<li class="item" data-id="${esc(s.id)}"><div class="main" data-open="${esc(s.id)}"><div class="t">${s.song.number && (book === 'neo' || other) ? `<span class="nr">${s.song.number}</span>` : ''}${esc(s.song.title)}</div>
       <div class="s">${tags.map(t => `<span class="tag">${t}</span>`).join('')}${esc(sub)}</div></div>
       <button class="ib star${favs.has(s.id) ? ' on' : ''}" data-fav="${esc(s.id)}" aria-label="Ulubione">${icon('star', favs.has(s.id) ? '' : 'fill="none" stroke="currentColor" stroke-width="1.6"')}</button></li>`;
   }
+  const countText = () => `${bookSongs().length} pieśni`;
+  function bookTabs() {
+    const list = booksNow();
+    if (list.length < 2) return '';
+    return `<div class="books" role="tablist" aria-label="Śpiewniki">${list.map(b => `<button role="tab" aria-selected="${b.id === book}" class="${b.id === book ? 'on' : ''}" data-book="${b.id}">${b.name}</button>`).join('')}</div>`;
+  }
   function renderList() {
+    if (!bookOn(book)) setBook((booksNow()[0] || BOOKS[0]).id);
     const chips = filtersNow();
     const list = filtered();
-    return `<div class="top"><h1><span class="brand">Kolędujmy</span><small>${songs.length} pieśni${Session.active ? ' · sesja: ' + Session.guestCount + ' os.' : ''}</small></h1>
+    return `<div class="top"><h1><span class="brand">Śpiewajmy</span><small>${countText()}${Session.active ? ' · sesja: ' + Session.guestCount + ' os.' : ''}</small></h1>
       <button class="ib${Session.active ? ' on' : ''}" data-go="session" aria-label="Wspólne śpiewanie">${icon('group')}${Session.pending() ? `<span class="badge">${Session.pending()}</span>` : ''}</button>
       <button class="ib" data-go="tuner" aria-label="Stroik">${icon('tuner')}</button>
       <button class="ib" data-go="print" aria-label="Drukuj śpiewnik">${icon('print')}${printList.length ? `<span class="badge">${printList.length}</span>` : ''}</button>
       <button class="ib" data-go="add" aria-label="Dodaj pieśń">${icon('add')}</button>
       <button class="ib" data-go="settings" aria-label="Ustawienia">${icon('settings')}</button></div>
       <main><div class="wrap">
-      <div class="search">${icon('search', 'width="20" height="20" style="opacity:.6"')}<input id="q" type="search" placeholder="Szukaj tytułu lub słów…" value="${esc(listQuery)}" autocomplete="off"></div>
-      <div class="chips">${chips.map(([k, n]) => `<button class="chip${listFilter === k ? ' on' : ''}" data-filter="${k}">${n}</button>`).join('')}</div>
-      <div class="count">${list.length === songs.length ? '' : list.length + ' z ' + songs.length}</div>
+      ${bookTabs()}
+      <div class="search">${icon('search', 'width="20" height="20" style="opacity:.6"')}<input id="q" type="search" placeholder="${book === 'neo' ? 'Szukaj tytułu, słów lub numeru…' : 'Szukaj tytułu lub słów…'}" value="${esc(listQuery)}" autocomplete="off"></div>
+      ${listRef ? `<div class="refbar"><div>Śpiewy do: <b>${esc(listRef)}</b></div><button class="btn sm sec2" id="ref-off">Pokaż wszystkie</button></div>` : ''}
+      <div class="chips${listRef ? ' hidden' : ''}">${chips.map(([k, n]) => `<button class="chip${listFilter === k ? ' on' : ''}" data-filter="${k}">${n}</button>`).join('')}</div>
+      <div class="count">${listCount(list)}</div>
       <ul class="list" id="list">${listBody(list)}</ul>
       </div></main>`;
   }
+  function listCount(list) { const n = bookSongs().length; return listRef || listFilter === 'recent' || list.length === n ? '' : list.length + ' z ' + n; }
   function listBody(list) {
+    const others = otherHits();
+    const more = others.length ? `<li class="others">W innych śpiewnikach</li>${others.map(s => itemHtml(s, true)).join('')}` : '';
+    if (!list.length && !more && !listQuery && listFilter === 'all' && !listRef) return `<div class="empty"><p>${book === 'ognisko' ? 'Ten śpiewnik jest jeszcze pusty.' : 'Nie ma tu jeszcze pieśni.'}</p><p>Dodaj pieśń ze zdjęcia, ze skopiowanego tekstu albo z pliku.</p><button class="btn" data-go="add">Dodaj pieśń</button></div>`;
     if (!list.length) {
+      if (more) return more;
       const msg = listFilter === 'fav' ? 'Nie masz jeszcze ulubionych. Dotknij gwiazdki przy pieśni.'
         : listFilter === 'recent' && !listQuery ? 'Tu pojawią się pieśni, które były otwarte dłużej niż 30 sekund.' : 'Nic nie znaleziono.';
       return `<div class="empty">${msg}</div>`;
     }
-    let html = list.map(itemHtml).join('');
+    let html = list.map(s => itemHtml(s, listRef && !s.books.includes(book))).join('') + more;
     if (listFilter === 'recent' && !listQuery) html += '<div class="btns" style="justify-content:center;margin:16px 0"><button class="btn sec2 sm" id="clear-recent">Wyczyść historię</button></div>';
     return html;
   }
   function refreshList() {
     const list = filtered();
     $('#list').innerHTML = listBody(list);
-    $('.count').textContent = list.length === songs.length || listFilter === 'recent' ? '' : list.length + ' z ' + songs.length;
+    $('.count').textContent = listCount(list);
   }
 
   // ---------- Ostatnio wyświetlane (otwarte co najmniej 30 s) ----------
@@ -396,15 +460,15 @@
     return `<div class="notes" id="notes" style="--nz:${settings.notesZoom}%"><div class="nwrap">${imgs}</div>
       ${n.t && Kol.normalize(n.t) !== Kol.normalize(s.song.title) ? '<div class="nsrc">Nuty: „' + esc(n.t) + '”</div>' : ''}${swap}</div>`;
   }
+  const noteHeaders = url => (/\/notes\/neo\//.test(url) ? codeHeaders('neo') : {});
   async function noteObjectUrl(url, cacheOnly) {
-    if (!('caches' in window)) { if (cacheOnly) return null; return url; }
-    let c = null; try { c = await caches.open(NOTES_CACHE); } catch (e) { return cacheOnly ? null : url; }
-    let r = await c.match(url);
+    let c = null; try { c = await caches.open(NOTES_CACHE); } catch (e) { /* bez pamięci podręcznej */ }
+    let r = c && await c.match(url);
     if (!r) {
       if (cacheOnly) return null;
-      r = await fetch(url, { cache: 'no-store' });
+      r = await fetch(url, { cache: 'no-store', headers: noteHeaders(url) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      try { await c.put(url, r.clone()); } catch (e) { /* brak miejsca – pokaż bez zapisu */ }
+      try { if (c) await c.put(url, r.clone()); } catch (e) { /* brak miejsca – pokaż bez zapisu */ }
     }
     return URL.createObjectURL(await r.blob());
   }
@@ -629,6 +693,10 @@
     scrollTimer = setTimeout(() => { scrollTimer = null; syncTopLine(); }, 350);
   }, { passive: true });
 
+  // Czy pieśń jest w jakimś otwartym śpiewniku (np. kolęda ze śpiewnika Drogi) albo jest własna
+  const openSongText = s => s.src === 'u' || s.books.some(b => !bookInfo(b).locked);
+  const titleOnly = s => `{title: ${s.song.title}}\n{subtitle: ${s.song.subtitle}}\n{language: ${s.song.language || 'pl'}}\n`;
+
   // ---------- Sesja wspólnego śpiewania ----------
   const Session = {
     active: false, mode: null, ws: null, status: 'off', room: null, key: null, joinUrls: [], guests: {}, guestCount: 0,
@@ -680,11 +748,19 @@
     send(obj) { if (this.ws && this.ws.readyState === 1) { this.ws.send(JSON.stringify(obj)); return true; } return false; },
     sendCatalog() {
       if (!this.active) return;
-      this.send({ t: 'catalog', songs: songs.map(s => ({ id: s.id, cho: s.cho, src: s.src })) });
+      // Goście dostają pieśni z wybranych śpiewników. Z zamkniętego idą same tytuły, a tekst dopiero przy śpiewaniu.
+      this.send({ t: 'catalog', songs: songs.filter(s => this.offers(s)).map(s => (openSongText(s) ? { id: s.id, cho: s.cho, src: s.src } : { id: s.id, cho: titleOnly(s), src: s.src, stub: true })) });
+    },
+    books() { const b = settings.sessionBooks || [book]; const ok = b.filter(bookOn); return ok.length ? ok : [book]; },
+    offers(s) { const b = this.books(); return s.books.some(x => b.includes(x)); },
+    // Tekst śpiewanej pieśni, gdy gość nie ma go w katalogu (zamknięty albo niewybrany śpiewnik)
+    currentObj() {
+      const c = this.current, s = c && byId[c.id];
+      return s && !(this.offers(s) && openSongText(s)) ? Object.assign({}, c, { cho: s.cho }) : c;
     },
     stateObj() {
       const q = this.sortedQueue().map(x => ({ id: x.id, votes: x.voters.length, voters: x.voters, names: x.names.slice(0, 6) }));
-      return { t: 'state', room: this.room, host: settings.hostName, allow: this.allow, current: this.current, queue: q, guests: this.guestCount, join: this.joinUrls[0] || '', notation: settings.notation };
+      return { t: 'state', room: this.room, host: settings.hostName, allow: this.allow, current: this.currentObj(), queue: q, guests: this.guestCount, join: this.joinUrls[0] || '', notation: settings.notation };
     },
     sendState() { if (this.active) this.send(this.stateObj()); store.set('queue', this.queue); },
     sortedQueue() { return this.queue.slice().sort((a, b) => b.voters.length - a.voters.length || a.at - b.at); },
@@ -717,7 +793,7 @@
         this.guests[m.gid] = name;
         if (msg.a === 'propose' || msg.a === 'vote') {
           if (!this.allow && msg.a === 'propose' && !this.queue.some(q => q.id === msg.id)) { this.send({ t: 'to', gid: m.gid, msg: { t: 'notice', msg: 'Prowadzący wyłączył proponowanie.' } }); return; }
-          if (!byId[msg.id]) return;
+          if (!byId[msg.id] || !this.offers(byId[msg.id])) return;
           this.enqueue(msg.id, m.gid, name);
           if (msg.a === 'propose') toast(`${name} proponuje: ${byId[msg.id].song.title}`);
           this.refreshUi();
@@ -732,7 +808,7 @@
     },
     refreshUi() {
       if (view.name === 'session') keepScroll(render);
-      else if (view.name === 'list') { const h = $('.top h1 small'); if (h) h.textContent = `${songs.length} pieśni · sesja: ${this.guestCount} os.`; const b = $('[data-go=session]'); if (b) b.innerHTML = icon('group') + (this.pending() ? `<span class="badge">${this.pending()}</span>` : ''); }
+      else if (view.name === 'list') { const h = $('.top h1 small'); if (h) h.textContent = `${countText()} · sesja: ${this.guestCount} os.`; const b = $('[data-go=session]'); if (b) b.innerHTML = icon('group') + (this.pending() ? `<span class="badge">${this.pending()}</span>` : ''); }
     },
   };
 
@@ -766,7 +842,8 @@
         <div class="btns" style="justify-content:center"><button class="btn sm sec2" id="s-copy">Kopiuj link</button><button class="btn sm sec2" id="s-tv">Link do ekranu/TV</button>${S.mode === 'global' ? '<button class="btn sm sec2" id="s-new">Nowy kod</button>' : ''}</div></div>
         <div class="card"><h2>Teraz śpiewamy</h2>${cur ? `<div class="item"><div class="main" data-open="${esc(cur.id)}"><div class="t">${esc(cur.song.title)}</div><div class="s">dotknij, by otworzyć</div></div></div>` : '<p>Nic. Otwórz pieśń i wybierz „Pokaż gościom” albo wybierz z kolejki.</p>'}
         <div class="setrow"><div>Pokazuj gościom to, co otwieram</div><button class="switch${settings.followMe ? ' on' : ''}" id="s-follow"></button></div>
-        <div class="setrow"><div>Goście mogą proponować pieśni</div><button class="switch${S.allow ? ' on' : ''}" id="s-allow"></button></div></div>
+        <div class="setrow"><div>Goście mogą proponować pieśni</div><button class="switch${S.allow ? ' on' : ''}" id="s-allow"></button></div>
+        ${booksNow().length > 1 ? `<div class="setrow"><div>Z których śpiewników<div class="d">na żywo widać każdą pieśń, którą otworzysz</div></div><div class="grp">${booksNow().map(b => `<button class="chip${S.books().includes(b.id) ? ' on' : ''}" data-sbook="${b.id}" aria-pressed="${S.books().includes(b.id)}">${b.name}</button>`).join('')}</div></div>` : ''}</div>
         <div class="card"><h2>Propozycje (${q.length})</h2>
         ${q.length ? `<ul class="queue">${q.map(x => { const s = byId[x.id]; if (!s) return ''; return `<li><div class="votes">${x.voters.length}<small>głosy</small></div><div class="main"><div class="t">${esc(s.song.title)}</div><div class="s" style="font-size:13px;color:var(--fg2)">${esc(x.names.join(', '))}</div></div><button class="btn sm" data-sing="${esc(x.id)}">Śpiewaj</button><button class="ib" data-unq="${esc(x.id)}" aria-label="Usuń">${icon('close')}</button></li>`; }).join('')}</ul>
           <div class="btns"><button class="btn" data-sing="${esc(q[0].id)}">Następna: ${esc(byId[q[0].id] ? byId[q[0].id].song.title : '')}</button></div>` : '<p>Brak propozycji. Goście mogą je zgłaszać ze swoich telefonów.</p>'}</div>
@@ -777,6 +854,14 @@
   }
 
   // ---------- Dodawanie / edycja ----------
+  // Śpiewnik nowej albo edytowanej pieśni: wybrany w formularzu, zapisany w pieśni albo teraz otwarty
+  function draftBook() { return view.abook || (view.editId && byId[view.editId] ? byId[view.editId].books[0] : book); }
+  function withBook(cho) {
+    const b = draftBook(), had = Kol.parseSong(cho).songbook;
+    if (view.abook ? had.length === 1 && had[0] === b : had.length || view.editId) return cho; // bez zmiany
+    const line = `{songbook: ${b}}`, rest = cho.replace(/^\{songbook:.*\}\n?/gm, '');
+    return /^\{(title|t):.*\}$/m.test(rest) ? rest.replace(/^(\{(?:title|t):.*\})$/m, `$1\n${line}`) : line + '\n' + rest;
+  }
   function renderAdd() {
     const editing = view.editId ? byId[view.editId] : null;
     const text = view.draft !== undefined ? view.draft : (editing ? editing.cho : '');
@@ -798,6 +883,7 @@
         <div class="btns"><button class="btn sec2 sm" id="a-paste">Wklej ze schowka</button><button class="btn sec2 sm" id="a-photo">${icon('camera', 'width="16" height="16"')} Ze zdjęcia / zrzutu</button><button class="btn sec2 sm" id="a-file">Z pliku…</button></div>
         <div id="a-err" class="err"></div>
         <div class="preview song" id="a-prev"></div>
+        <div class="setrow"><div>Śpiewnik</div><div class="seg-ctl">${booksNow().map(b => `<button data-abook="${b.id}" class="${draftBook() === b.id ? 'on' : ''}">${b.name}</button>`).join('')}</div></div>
         <div class="btns"><button class="btn" id="a-save">Zapisz</button>${editing && editing.src === 'u' ? '<button class="btn sec2" id="a-del">Usuń pieśń</button>' : ''}</div></div>
       <div class="card"><h2>${editing && editing.src !== 'u' ? 'Zaproponuj poprawkę dla wszystkich' : 'Wyślij do wspólnego śpiewnika'}</h2>
         <p class="d">${editing && editing.src !== 'u' ? 'Twoja wersja trafi do administratora. Po zatwierdzeniu zobaczą ją wszyscy użytkownicy.' : 'Pieśń trafi do administratora. Po zatwierdzeniu pojawi się u wszystkich użytkowników.'}</p>
@@ -827,8 +913,9 @@
   }
   function saveDraft() {
     const ta = $('#a-text');
-    const cho = extractCode(ta.value);
+    let cho = extractCode(ta.value);
     if (!cho.trim()) { toast('Wklej tekst pieśni'); return; }
+    cho = withBook(cho);
     const song = Kol.parseSong(cho);
     let id = view.editId;
     if (!id) {
@@ -864,43 +951,121 @@
   }
   function exportMine() {
     const mine = Object.keys(userSongs).map(id => ({ id, cho: userSongs[id] }));
-    const data = JSON.stringify({ app: 'koledujmy', version: 1, exported: new Date().toISOString(), songs: mine, favs: Array.from(favs) }, null, 1);
-    const name = 'koledujmy-kopia-' + new Date().toISOString().slice(0, 10) + '.json';
+    const data = JSON.stringify({ app: 'spiewajmy', version: 1, exported: new Date().toISOString(), songs: mine, favs: Array.from(favs) }, null, 1);
+    const name = 'spiewajmy-kopia-' + new Date().toISOString().slice(0, 10) + '.json';
     if (native.has) native.call('shareFile', name, 'application/json', data);
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' })); a.download = name; a.click(); }
   }
 
   // ---------- Aktualizacja samych pieśni ----------
-  function songsInfo() {
-    const b = songBase();
-    const d = b.version ? new Date(b.version * 1000).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-    return `${songs.length} pieśni · ${d}${b.remote ? ' (pobrane)' : ' (wbudowane)'}`;
+  function bookInfoText(id) {
+    if (!unlocked(id)) return 'zamknięty, potrzebny kod';
+    const b = bookBase(id);
+    const d = b.version ? new Date(b.version * 1000).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    return b.songs.length ? `${b.songs.length} pieśni${d ? ' · ' + d : ''}` : b.version ? 'jeszcze pusty' : 'jeszcze niepobrany';
+  }
+  async function fetchBook(id) {
+    const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const r = await fetch(`${serverBase()}/songs/${channel()}/${id}.json?t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal, headers: codeHeaders(id) });
+      if (bookInfo(id).locked && r.status === 403) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || 'Kod jest nieważny'), { revoked: !!j.revoked }); }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      if (!data || !Array.isArray(data.songs) || (data.format || 1) > SONGS_FORMAT) throw new Error('ten śpiewnik wymaga nowszej wersji aplikacji');
+      return data;
+    } finally { clearTimeout(to); }
+  }
+  function saveBook(id, data) { remote[id] = { version: data.version, songs: data.songs }; store.set('book.' + id, remote[id]); }
+  /** Zamyka śpiewnik na tym urządzeniu: usuwa kod, pobrane pieśni i zapisane nuty. */
+  async function lockBook(id) {
+    delete codes[id]; store.set('codes', codes);
+    remote[id] = null; store.del('book.' + id);
+    settings.books = settings.books.filter(b => b !== id); saveSettings();
+    if (view.name === 'song' && byId[view.id] && !openSongText(byId[view.id])) { stopAutoscroll(); stack.length = 0; view = { name: 'list' }; }
+    loadSongs();
+    if (!bookOn(book)) setBook((booksNow()[0] || BOOKS[0]).id);
+    if (Session.current && !byId[Session.current.id]) Session.current = null;
+    Session.queue = Session.queue.filter(q => byId[q.id]);
+    Session.sendCatalog(); Session.sendState();
+    try { const c = await caches.open(NOTES_CACHE); for (const k of await c.keys()) if (/\/notes\/neo\//.test(k.url)) await c.delete(k); } catch (e) { /* brak pamięci podręcznej */ }
   }
   let songsChecking = false;
   async function checkSongs(manual) {
     if (songsChecking) return;
     songsChecking = true;
+    const ids = BOOKS.filter(b => unlocked(b.id)).map(b => b.id);
+    let changed = 0, failed = '', closed = '';
     try {
-      const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 15000);
-      const r = await fetch(SONGS_URL(settings.channel === 'test' ? 'test' : 'stable'), { cache: 'no-store', signal: ctrl.signal });
-      clearTimeout(to);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const data = await r.json();
-      store.set('lastSongsCheck', Date.now());
-      if (!data || !Array.isArray(data.songs) || (data.format || 1) > SONGS_FORMAT) { if (manual) toast('Te pieśni wymagają nowszej wersji aplikacji'); return; }
-      if (data.version > songBase().version) {
-        const before = songs.length;
-        remoteSongs = { version: data.version, songs: data.songs };
-        store.set('remoteSongs', remoteSongs);
-        loadSongs(); Session.sendCatalog();
-        if (['list', 'settings'].includes(view.name)) keepScroll(render);
-        const diff = songs.length - before;
-        toast('Zaktualizowano pieśni' + (diff > 0 ? ` (+${diff} nowych)` : ''));
-      } else if (manual) toast('Masz najnowsze pieśni');
-    } catch (e) {
-      if (manual) toast('Nie udało się pobrać pieśni: ' + (e.name === 'AbortError' ? 'brak odpowiedzi' : e.message));
+      const res = await Promise.allSettled(ids.map(fetchBook));
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i], r = res[i];
+        if (r.status === 'fulfilled') { if (r.value.version > bookBase(id).version) { saveBook(id, r.value); changed++; } }
+        else if (r.reason.revoked) { await lockBook(id); closed = bookInfo(id).name; }
+        else failed = r.reason.name === 'AbortError' ? 'brak odpowiedzi' : r.reason.message;
+      }
+      if (!failed) store.set('lastSongsCheck', Date.now());
+      if (changed) { loadSongs(); Session.sendCatalog(); }
+      if ((changed || closed) && ['list', 'settings'].includes(view.name)) keepScroll(render); else if (closed) render();
+      if (closed) toast(`Kod śpiewnika „${closed}” został unieważniony`);
+      else if (failed) { if (manual) toast('Nie udało się pobrać pieśni: ' + failed); }
+      else if (changed) toast('Zaktualizowano pieśni');
+      else if (manual) toast('Masz najnowsze pieśni');
     } finally { songsChecking = false; }
   }
+  /** Otwiera zamknięty śpiewnik kodem: zapisuje kod dopiero, gdy serwer go przyjmie. */
+  async function unlockBook(id, code) {
+    const prev = codes[id];
+    codes[id] = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    try {
+      const data = await fetchBook(id);
+      store.set('codes', codes); saveBook(id, data);
+      if (!settings.books.includes(id)) settings.books = [...settings.books, id];
+      saveSettings(); loadSongs(); setBook(id); Session.sendCatalog();
+      return '';
+    } catch (e) {
+      if (prev) codes[id] = prev; else delete codes[id];
+      return e.name === 'AbortError' || e.message === 'Failed to fetch' ? 'Brak połączenia z serwerem. Spróbuj, gdy będzie internet.' : e.message;
+    }
+  }
+  function codeSheet(id, then) {
+    sheet(`<h2>${esc(bookInfo(id).full)}</h2><p>Ten śpiewnik włącza się kodem. Kod daje osoba, która prowadzi śpiewnik.</p>
+      <input id="c-code" type="text" class="inp code" placeholder="XXXXX-XXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" aria-label="Kod śpiewnika">
+      <div class="err" id="c-err" role="alert"></div>
+      <div class="btns"><button class="btn" id="c-ok">Włącz śpiewnik</button><button class="btn sec2" id="c-cancel">Anuluj</button></div>`, el => {
+      const inp = el.querySelector('#c-code'), ok = el.querySelector('#c-ok'), err = el.querySelector('#c-err');
+      const run = async () => {
+        if (inp.value.replace(/[^a-z0-9]/gi, '').length < 6) { err.textContent = 'Wpisz cały kod.'; return; }
+        ok.disabled = true; err.textContent = ''; ok.textContent = 'Sprawdzam…';
+        const problem = await unlockBook(id, inp.value);
+        if (problem) { ok.disabled = false; ok.textContent = 'Włącz śpiewnik'; err.textContent = problem; return; }
+        closeSheet(); toast('Śpiewnik włączony');
+        if (then) then(); else { stack.length = 0; view = { name: 'list' }; render(); window.scrollTo(0, 0); }
+      };
+      ok.onclick = run; inp.onkeydown = e => { if (e.key === 'Enter') run(); };
+      el.querySelector('#c-cancel').onclick = closeSheet;
+      inp.focus();
+    });
+  }
+
+  // ---------- Odsyłacze z innych aplikacji (np. Brewiarz+) ----------
+  // spiewajmy://otworz?ref=Ps%2023 · ?nr=117 · ?piesn=neo/117-oto-pan-jest-mym-pasterzem
+  // W przeglądarce te same parametry po #: https://…/app/#ref=Ps%2023
+  function openLink(link) {
+    const m = /[?#](.*)$/.exec(String(link || '')); if (!m) return false;
+    const q = new URLSearchParams(m[1]);
+    const id = (q.get('piesn') || '').trim(), nr = parseInt(q.get('nr'), 10) || 0, ref = (q.get('ref') || '').trim().slice(0, 60);
+    if (!id && !nr && !ref) return false;
+    closeSheet();
+    const hits = id ? songs.filter(s => s.id === id) : nr ? songs.filter(s => s.src === 'neo' && s.song.number === nr) : songs.filter(s => Kol.matchesRef(s.song.ref, ref));
+    if ((!hits.length || (ref && !bookOn('neo'))) && !unlocked('neo')) { stack.length = 0; view = { name: 'list' }; render(); codeSheet('neo', () => openLink(link)); return true; }
+    if (!hits.length && !settings.books.includes('neo')) { settings.books = [...settings.books, 'neo']; saveSettings(); loadSongs(); return openLink(link); }
+    stopAutoscroll(); stack.length = 0; view = { name: 'list' }; listQuery = ''; listRef = '';
+    if (hits.length === 1) { render(); openSong(hits[0].id); }
+    else { listRef = hits.length ? ref : ''; render(); window.scrollTo(0, 0); if (!hits.length) toast('Nie ma śpiewu do: ' + (ref || nr || id)); }
+    return true;
+  }
+  nativeHandlers.link = l => openLink(typeof l === 'string' ? l : l && l.url);
+  window.addEventListener('hashchange', () => { if (openLink(location.hash)) history.replaceState(null, '', location.pathname); });
 
   // ---------- Ustawienia ----------
   let updateInfo = null; let updateState = '';
@@ -919,7 +1084,7 @@
         <div class="setrow"><div>Domyślnie</div>${seg('chords', [['show', 'Akordy'], ['easy', 'Łatwe'], ['hide', 'Bez']])}</div>
         <div class="setrow"><div>Diagramy chwytów<div class="d">ukulele w stroju G C E A</div></div>${seg('instrument', [['guitar', 'Gitara'], ['ukulele', 'Ukulele']])}</div>
         <div class="setrow"><div>Powtarzaj chwyty w kolejnych zwrotkach<div class="d">szare chwyty z pierwszej zwrotki i refrenu – także nad tekstem (według sylab)</div></div>${sw('repeatChords')}</div>
-        <div class="setrow"><div>Prostsze akordy, gdy są<div class="d">niektóre kolędy mają drugą wersję z mniejszą liczbą akordów (${songs.filter(simpleVariant).length}); przełącznik jest też nad tekstem pieśni</div></div>${sw('simpleChords')}</div>
+        <div class="setrow"><div>Prostsze akordy, gdy są<div class="d">niektóre pieśni mają drugą wersję z mniejszą liczbą akordów (${songs.filter(simpleVariant).length}); przełącznik jest też nad tekstem pieśni</div></div>${sw('simpleChords')}</div>
         ${native.has ? `<div class="setrow"><div>Klawisze głośności przewijają<div class="d">bez autoprzewijania: strona w dół/górę; z nim: prędkość</div></div>${sw('volumeKeys')}</div>` : ''}</div>
       <div class="card"><h2>Nuty</h2>
         <div class="setrow"><div>Tryb z nutami<div class="d">pokazuj nuty zamiast tekstu z akordami, gdy pieśń je ma (${notesInfo()}); przycisk ♪ przy pieśni przełącza widok</div></div>${sw('notesMode')}</div>
@@ -931,11 +1096,10 @@
         <div class="setrow"><div>Wersja<div class="d">${esc(info.version)}${info.channel === 'test' ? ' (testowa)' : ''}</div></div></div>
         <div class="setrow"><div>Kanał<div class="d">testowe = każda zmiana, stabilne = wydania</div></div>${seg('channel', [['stable', 'Stabilne'], ['test', 'Testowe']])}</div>
         <div id="upd">${updateHtml()}</div></div>` : ''}
-      <div class="card"><h2>Pieśni</h2>
-        <div class="setrow"><div>Wersja pieśni<div class="d">${songsInfo()}</div></div></div>
+      <div class="card" id="books"><h2>Śpiewniki</h2>
+        ${BOOKS.map(b => `<div class="setrow"><div>${esc(b.full)}<div class="d">${bookInfoText(b.id)}</div></div>${unlocked(b.id) ? `<button class="switch${settings.books.includes(b.id) ? ' on' : ''}" data-bookon="${b.id}" aria-label="${esc(b.full)}"></button>` : `<button class="btn sm" data-code="${b.id}">Wpisz kod</button>`}</div>`).join('')}
         <div class="setrow"><div>Aktualizuj pieśni automatycznie<div class="d">nowe i poprawione pieśni bez instalowania nowej wersji aplikacji</div></div>${sw('autoSongs')}</div>
-        <div class="btns"><button class="btn sec2 sm" id="s-songs">Sprawdź nowe pieśni</button></div></div>
-      <div class="card"><h2>O pieśniach</h2><p>Kolędy i pastorałki polskie i z całego świata, śpiewy na Adwent i Boże Narodzenie ze śpiewnika Drogi Neokatechumenalnej oraz Twoje dodane pieśni.</p></div>
+        <div class="btns"><button class="btn sec2 sm" id="s-songs">Sprawdź nowe pieśni</button>${BOOKS.filter(b => b.locked && codes[b.id]).map(b => `<button class="btn sec2 sm" data-lock="${b.id}">Usuń „${b.name}” z urządzenia</button>`).join('')}</div></div>
       </div></main>`;
   }
   function updateHtml() {
@@ -997,8 +1161,10 @@
     });
     if (view.name === 'list') {
       const q = $('#q');
-      q.oninput = () => { listQuery = q.value; refreshList(); bindListItems(); };
-      $$('[data-filter]').forEach(b => b.onclick = () => { listFilter = b.dataset.filter; store.set('filter', listFilter); $$('[data-filter]').forEach(x => x.classList.toggle('on', x === b)); refreshList(); bindListItems(); });
+      q.oninput = () => { listQuery = q.value; if (listRef) { listRef = ''; $('.refbar')?.remove(); $('.chips').classList.remove('hidden'); } refreshList(); bindListItems(); };
+      $$('[data-book]').forEach(b => b.onclick = () => { setBook(b.dataset.book); listRef = ''; render(); window.scrollTo(0, 0); });
+      $('#ref-off')?.addEventListener('click', () => { listRef = ''; setBook(bookOn('neo') ? 'neo' : book); render(); });
+      $$('[data-filter]').forEach(b => b.onclick = () => { setFilter(b.dataset.filter); $$('[data-filter]').forEach(x => x.classList.toggle('on', x === b)); refreshList(); bindListItems(); });
       bindListItems();
     }
     if (view.name === 'song') bindSong();
@@ -1013,6 +1179,7 @@
   }
   function bindListItems() {
     $('#clear-recent')?.addEventListener('click', () => confirmSheet('Wyczyścić historię ostatnio wyświetlanych?', () => { recent = []; store.set('recent', recent); refreshList(); bindListItems(); }));
+    $$('#list [data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
     $$('#list [data-open]').forEach(b => b.onclick = () => openSong(b.dataset.open));
     $$('#list [data-fav]').forEach(b => b.onclick = e => {
       e.stopPropagation(); toggleFav(b.dataset.fav); const on = favs.has(b.dataset.fav); b.classList.toggle('on', on);
@@ -1082,6 +1249,11 @@
     $('#s-copy')?.addEventListener('click', () => copyText(Session.joinUrls[0] || ''));
     $('#s-tv')?.addEventListener('click', () => { const u = Session.joinUrls[0] || ''; copyText(u + (u.includes('?') ? '&' : '?') + 'tv=1'); });
     $('#s-follow')?.addEventListener('click', e => { settings.followMe = !settings.followMe; saveSettings(); e.currentTarget.classList.toggle('on', settings.followMe); });
+    $$('[data-sbook]').forEach(b => b.onclick = () => {
+      const cur = Session.books(), id = b.dataset.sbook, next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+      if (!next.length) { toast('Zostaw co najmniej jeden śpiewnik'); return; }
+      settings.sessionBooks = next; saveSettings(); Session.sendCatalog(); Session.sendState(); keepScroll(render);
+    });
     $('#s-allow')?.addEventListener('click', e => { Session.allow = !Session.allow; e.currentTarget.classList.toggle('on', Session.allow); Session.sendState(); });
     $$('[data-sing]').forEach(b => b.onclick = () => { const id = b.dataset.sing; Session.show(id); view.scroll = window.scrollY; go('song', { id }); });
     $$('[data-unq]').forEach(b => b.onclick = () => { Session.queue = Session.queue.filter(q => q.id !== b.dataset.unq); Session.sendState(); keepScroll(render); });
@@ -1103,6 +1275,7 @@
     $('#w-photo')?.addEventListener('click', photoMenu);
     $('#w-paste')?.addEventListener('click', () => { $('#a-paste').click(); $('#a-text').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     $('#w-ai')?.addEventListener('click', () => { view.aiOpen = !view.aiOpen; $('#a-ai').classList.toggle('hidden', !view.aiOpen); });
+    $$('[data-abook]').forEach(b => b.onclick = () => { view.abook = b.dataset.abook; $$('[data-abook]').forEach(x => x.classList.toggle('on', x === b)); });
     $('#a-propose').onclick = propose;
     $('#a-save').onclick = saveDraft;
     $('#a-del')?.addEventListener('click', () => {
@@ -1167,7 +1340,7 @@
   // Propozycja pieśni / poprawki dla wszystkich (do administratora na serwerze)
   function propose() {
     const ta = $('#a-text');
-    const cho = extractCode(ta.value);
+    const cho = withBook(extractCode(ta.value));
     if (cho.trim().length < 20) { toast('Najpierw wpisz tekst pieśni'); return; }
     const author = $('#a-author').value.trim(), note = $('#a-note').value.trim();
     store.set('proposeAuthor', author);
@@ -1196,12 +1369,20 @@
     $$('[data-set]').forEach(b => b.onclick = () => {
       settings[b.dataset.set] = b.dataset.val; saveSettings(); applyTheme();
       if (b.dataset.set === 'notation') Session.sendState();
-      if (b.dataset.set === 'channel') { updateInfo = null; checkUpdate(false); remoteSongs = null; store.set('remoteSongs', null); loadSongs(); checkSongs(false); }
+      if (b.dataset.set === 'channel') { updateInfo = null; checkUpdate(false); for (const x of BOOKS) { remote[x.id] = null; store.del('book.' + x.id); } loadSongs(); checkSongs(false); }
       keepScroll(render);
     });
     $$('[data-toggle]').forEach(b => b.onclick = () => { settings[b.dataset.toggle] = !settings[b.dataset.toggle]; saveSettings(); b.classList.toggle('on', settings[b.dataset.toggle]); });
     $$('[data-fsset]').forEach(b => b.onclick = () => { settings.fontSize = Math.max(12, Math.min(40, settings.fontSize + parseInt(b.dataset.fsset, 10))); saveSettings(); applyTheme(); keepScroll(render); });
     $('#s-songs')?.addEventListener('click', () => checkSongs(true));
+    $$('[data-code]').forEach(b => b.onclick = () => codeSheet(b.dataset.code));
+    $$('[data-lock]').forEach(b => b.onclick = () => confirmSheet(`Usunąć śpiewnik „${bookInfo(b.dataset.lock).name}” z tego urządzenia? Żeby go przywrócić, wpiszesz kod jeszcze raz.`, async () => { await lockBook(b.dataset.lock); keepScroll(render); }));
+    $$('[data-bookon]').forEach(b => b.onclick = () => {
+      const id = b.dataset.bookon, on = settings.books.includes(id);
+      if (on && booksNow().length < 2) { toast('Zostaw co najmniej jeden śpiewnik'); return; }
+      settings.books = on ? settings.books.filter(x => x !== id) : [...settings.books, id];
+      saveSettings(); loadSongs(); Session.sendCatalog(); keepScroll(render);
+    });
     $('#set-host').onchange = e => { settings.hostName = e.target.value.trim() || 'Prowadzący'; saveSettings(); Session.sendState(); };
     bindUpdate();
   }
@@ -1253,7 +1434,8 @@
       <div class="btns" style="position:sticky;bottom:0;background:var(--card);padding-top:8px"><button class="btn" id="pk-done">Gotowe</button></div>`, el => {
       const list = el.querySelector('#pk-list'), q = el.querySelector('#pk-q');
       const draw = () => {
-        list.innerHTML = Kol.searchSongs(songs, q.value).map(s =>
+        const own = Kol.searchSongs(bookSongs(), q.value), rest = q.value.trim() ? Kol.searchSongs(songs.filter(s => !s.books.includes(book)), q.value) : [];
+        list.innerHTML = [...own, ...rest].map(s =>
           `<li class="pkrow${printList.includes(s.id) ? ' on' : ''}" data-pk="${esc(s.id)}"><span class="ck"></span><span class="pt">${esc(s.song.title)}</span></li>`).join('');
       };
       list.onclick = e => {
@@ -1282,7 +1464,7 @@
       let res;
       try { res = KolPrint.layout(items, { format: o.format, toc: o.toc, title: o.title, newPage: o.newPage, chords: o.chords }); }
       catch (e) { console.error(e); toast('Nie udało się przygotować wydruku'); return; }
-      const name = (o.title || 'Śpiewnik Kolędujmy').replace(/[\\/:*?"<>|]+/g, ' ');
+      const name = (o.title || 'Śpiewnik Śpiewajmy').replace(/[\\/:*?"<>|]+/g, ' ');
       if (native.has) {
         native.call('printHtml', name, KolPrint.documentHtml(res, name), res.fmt);
         toast(`${res.pages} ${res.pages === 1 ? 'strona' : res.pages % 10 >= 2 && res.pages % 10 <= 4 && (res.pages % 100 < 10 || res.pages % 100 >= 20) ? 'strony' : 'stron'} – wybierz „Zapisz jako PDF” albo drukarkę`);
@@ -1317,10 +1499,13 @@
 
   // ---------- Start ----------
   render();
-  if (settings.autoSongs && Date.now() - store.get('lastSongsCheck', 0) > 3 * 3600 * 1000) setTimeout(() => checkSongs(false), 2500);
+  const firstLink = native.has ? native.call('takeLink') : location.hash;
+  if (firstLink && openLink(firstLink) && !native.has) history.replaceState(null, '', location.pathname);
+  // Zamknięty śpiewnik sprawdzamy przy każdym uruchomieniu: unieważniony kod ma przestać działać od razu, gdy jest internet
+  if (BOOKS.some(b => b.locked && codes[b.id]) || settings.autoSongs && Date.now() - store.get('lastSongsCheck', 0) > 3 * 3600 * 1000) setTimeout(() => checkSongs(false), 2500);
   if (native.has) {
     const last = store.get('lastUpdateCheck', 0);
     if (Date.now() - last > 6 * 3600 * 1000) setTimeout(() => checkUpdate(true), 1500);
   }
-  window.KolApp = { Session, go, settings, songs: () => songs }; // do testów
+  window.KolApp = { Session, go, settings, songs: () => songs, openLink, checkSongs }; // do testów
 })();

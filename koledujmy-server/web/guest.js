@@ -1,4 +1,4 @@
-/* Kolędujmy – strona gościa (telefon w przeglądarce albo ekran/TV). */
+/* Śpiewajmy – strona gościa (telefon w przeglądarce albo ekran/TV). */
 (function () {
   'use strict';
   const $ = (s, r) => (r || document).querySelector(s);
@@ -64,7 +64,7 @@
 
   function onMessage(m) {
     if (m.t === 'catalog') {
-      catalog = (m.songs || []).map(x => ({ id: x.id, cho: x.cho, song: Kol.parseSong(x.cho) }));
+      catalog = (m.songs || []).map(x => ({ id: x.id, cho: x.cho, stub: !!x.stub, song: Kol.parseSong(x.cho) }));
       catalog.sort((a, b) => a.song.title.localeCompare(b.song.title, 'pl'));
       byId = {}; catalog.forEach(s => { byId[s.id] = s; });
       catalog.forEach(s => { s.search = Kol.searchIndex(s.song); });
@@ -115,12 +115,19 @@
     b.textContent = n; b.classList.toggle('hidden', !n);
   }
 
+  // Pieśń na żywo: tekst z katalogu albo przysłany razem ze stanem (zamknięty lub niewybrany śpiewnik)
+  let live = { cho: '', song: null };
+  function liveSong() {
+    const c = state && state.current; if (!c) return null;
+    if (c.cho) { if (live.cho !== c.cho) live = { cho: c.cho, song: Kol.parseSong(c.cho) }; return { id: c.id, song: live.song }; }
+    const s = byId[c.id]; return s && !s.stub ? s : null;
+  }
   function nowHtml() {
     if (status === 'fatal') return `<div class="wait"><b>${esc(lastErr)}</b>Sprawdź link lub kod sesji.</div>`;
-    if (!state || !state.current || !byId[state.current.id]) {
+    const s = liveSong();
+    if (!s) {
       return `<div class="wait"><b>${state ? 'Za chwilę zaczynamy' : 'Łączenie z sesją…'}</b>${state ? 'Prowadzący jeszcze nie wybrał pieśni. Możesz zaproponować swoją w zakładce „Pieśni”.' : ''}</div>`;
     }
-    const s = byId[state.current.id];
     const mode = opts.chords ? (state.current.mode === 'hide' ? 'show' : state.current.mode || 'show') : 'hide';
     const r = Kol.renderSong(state.current.v && Kol.applyVariant ? Kol.applyVariant(s.song, 0) : s.song, { transpose: state.current.t || 0, notation: opts.notation || 'pl', chords: mode, repeatChords: state.current.rep !== false });
     const capo = opts.chords && mode === 'easy' && r.capo ? `<span class="capo">Kapodaster: ${r.capo}. próg</span>` : (opts.chords && s.song.capo && mode !== 'easy' ? `<span class="capo">Kapodaster: ${s.song.capo}. próg</span>` : '');
@@ -151,7 +158,7 @@
   function render() {
     applyTheme();
     const n = state && state.queue ? state.queue.length : 0;
-    const title = tv && state && state.current && byId[state.current.id] ? '' : 'Kolędujmy';
+    const title = tv && state && state.current && byId[state.current.id] ? '' : 'Śpiewajmy';
     let body;
     if (tab === 'now' || tv) body = nowHtml();
     else if (tab === 'list') body = `<div class="search">${icon('search')}<input id="gq" type="search" placeholder="Szukaj pieśni…" value="${esc(listQuery)}"></div><ul class="list" id="glist">${listHtml(listQuery)}</ul>`;
@@ -200,7 +207,7 @@
     const q = state && state.queue || [];
     const inQ = q.find(x => x.id === id);
     const mine = inQ && (inQ.voters || []).includes(gid);
-    const r = Kol.renderSong(s.song, { transpose: 0, notation: opts.notation || 'pl', chords: opts.chords ? 'show' : 'hide' });
+    const r = s.stub ? { html: '<p class="d">Tekst zobaczysz, gdy prowadzący zacznie tę pieśń.</p>' } : Kol.renderSong(s.song, { transpose: 0, notation: opts.notation || 'pl', chords: opts.chords ? 'show' : 'hide' });
     const bg = document.createElement('div'); bg.className = 'sheet-bg'; bg.id = 'sheet';
     bg.innerHTML = `<div class="sheet"><div style="display:flex;align-items:center;gap:8px"><h2 style="flex:1;margin:0">${esc(s.song.title)}</h2><button class="ib" id="pclose">${icon('close')}</button></div>
       <div class="btns" style="margin:8px 0 12px">${state && state.allow === false && !inQ ? '<span class="status">Prowadzący wyłączył proponowanie</span>' :

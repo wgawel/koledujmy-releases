@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Kolędujmy – propozycje</title>
+<title>Śpiewajmy – panel administratora</title>
 <link rel="icon" type="image/png" href="/app/icon-192.png">
 <link rel="stylesheet" href="/style.css">
 <script>try { if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark'; } catch (e) {}</script>
@@ -28,11 +28,15 @@
   .note { background: var(--chip); border-radius: 10px; padding: 8px 10px; margin: 0 0 10px; white-space: pre-wrap; }
   input[type=text], input[type=password] { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); box-sizing: border-box; }
   .err { color: #c0392b; min-height: 1.2em; }
+  .code { font: 600 19px/1.3 ui-monospace, monospace; letter-spacing: .06em; }
+  .coderow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+  .coderow > div:first-child { flex: 1 1 220px; min-width: 0; }
+  .coderow.off .code { text-decoration: line-through; color: var(--fg2); }
   .preview { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; max-height: 60vh; overflow: auto; }
 </style>
 </head>
 <body>
-<div class="top"><h1>Kolędujmy<small>propozycje pieśni</small></h1><button class="btn sec2 sm" id="logout" style="display:none">Wyloguj</button></div>
+<div class="top"><h1>Śpiewajmy<small>panel administratora</small></h1><button class="btn sec2 sm" id="logout" style="display:none">Wyloguj</button></div>
 <main><div class="wrap" id="app"></div></main>
 <script src="/core.js"></script>
 <script>
@@ -75,10 +79,33 @@
     const counts = s => items.filter(i => i.status === s).length;
     const shown = items.filter(i => i.status === tab);
     app.innerHTML = `${info.github ? '' : '<div class="card"><b>Brak tokenu GitHub.</b> Propozycje możesz przeglądać, ale żeby je przyjmować, wpisz github_token w konfiguracji dodatku.</div>'}
-      <div class="tabs">${[['nowa', 'Nowe'], ['przyjęta', 'Przyjęte'], ['odrzucona', 'Odrzucone']].map(([k, n]) => `<button class="chip${tab === k ? ' on' : ''}" data-tab="${k}">${n} (${counts(k)})</button>`).join('')}</div>
+      <div class="tabs">${[['nowa', 'Nowe'], ['przyjęta', 'Przyjęte'], ['odrzucona', 'Odrzucone']].map(([k, n]) => `<button class="chip${tab === k ? ' on' : ''}" data-tab="${k}">${n} (${counts(k)})</button>`).join('')}<button class="chip" id="codes">Kody śpiewników</button></div>
       <div class="card">${shown.length ? shown.map(i => `<div class="row" data-id="${i.id}"><span class="pill${i.status === 'nowa' ? ' new' : ''}">${i.kind === 'edit' ? 'poprawka' : 'nowa'}</span><div class="t">${esc(i.title)}<div class="s">${new Date(i.at).toLocaleString('pl-PL')}${i.author ? ' · ' + esc(i.author) : ''}${i.baseId ? ' · ' + esc(i.baseId) : ''}</div></div></div>`).join('') : '<p class="d">Brak.</p>'}</div>`;
+    $('#codes').onclick = () => { location.hash = 'kody'; };
     app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderList(); });
     app.querySelectorAll('[data-id]').forEach(r => r.onclick = () => { location.hash = r.dataset.id; });
+  }
+
+  // Kody do zamkniętych śpiewników: nadawanie i unieważnianie
+  async function renderCodes(fresh) {
+    $('#logout').style.display = '';
+    let j; try { j = fresh || await api('/api/admin/codes'); } catch (e) { return e.status === 401 ? login(e.message) : (app.innerHTML = `<p class="err">${esc(e.message)}</p>`); }
+    const day = t => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
+    app.innerHTML = `<p><a href="#">← propozycje</a></p>
+      <div class="card"><h2>Nowy kod do śpiewów Drogi</h2><p class="d">Daj osobny kod każdej wspólnocie lub osobie. Unieważnienie jednego nie rusza pozostałych.</p>
+      <input type="text" id="label" maxlength="60" placeholder="Dla kogo, np. 3. wspólnota" aria-label="Dla kogo jest kod" style="width:min(100%,420px)">
+      <div class="btns"><button class="btn" id="mk">Utwórz kod</button></div><div class="err" id="err" role="alert"></div></div>
+      <div class="card"><h2>Kody (${j.codes.length})</h2>${j.codes.length ? j.codes.map(c => `<div class="coderow${c.revokedAt ? ' off' : ''}"><div><div class="code">${esc(c.code)}</div><div class="d">${esc(c.label || 'bez opisu')} · utworzony ${day(c.at)}${c.revokedAt ? ` · unieważniony ${day(c.revokedAt)}` : ''}</div><div class="d">Urządzenia: ${c.devices}${c.lastUsed ? ` · ostatnio ${day(c.lastUsed)}` : ''}</div></div>
+        ${c.revokedAt ? '' : `<button class="btn sm sec2" data-copy="${esc(c.code)}">Kopiuj</button>`}<button class="btn sm sec2" data-code="${esc(c.code)}" data-act="${c.revokedAt ? 'restore' : 'revoke'}">${c.revokedAt ? 'Przywróć' : 'Unieważnij'}</button></div>`).join('') : '<p class="d">Nie ma jeszcze żadnego kodu.</p>'}
+      <p class="d">Po unieważnieniu aplikacja usuwa śpiewnik przy najbliższym uruchomieniu z internetem. Telefon, który jest stale bez internetu, zachowa pobrane pieśni.</p></div>`;
+    const act = async payload => { try { renderCodes(await api('/api/admin/codes', payload)); } catch (e) { $('#err').textContent = e.message; } };
+    $('#mk').onclick = () => act({ action: 'create', book: 'neo', label: $('#label').value });
+    $('#label').onkeydown = e => { if (e.key === 'Enter') $('#mk').click(); };
+    app.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+      if (b.dataset.act === 'revoke' && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Na pewno unieważnić?'; return; }
+      act({ action: b.dataset.act, code: b.dataset.code });
+    });
+    app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Skopiowano'; } catch (e) { b.textContent = 'Zaznacz kod i skopiuj'; } });
   }
 
   function diff(a, b) {
@@ -136,6 +163,7 @@
   async function route() {
     if (!pass) return login();
     const id = location.hash.slice(1);
+    if (id === 'kody') return renderCodes();
     if (id) return renderItem(id);
     try { await load(); renderList(); } catch (e) { login(e.message); }
   }

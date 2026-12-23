@@ -1,7 +1,8 @@
-// Kolędujmy – propozycje pieśni od użytkowników: przyjmowanie, panel administratora,
+// Śpiewajmy – propozycje pieśni od użytkowników: przyjmowanie, panel administratora,
 // zatwierdzanie (zapis do repozytorium przez GitHub API) i powiadomienie w Home Assistant.
 import { readFile, writeFile, mkdir, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+import { listCodes, createCode, setRevoked, LOCKED } from './codes.mjs';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
@@ -75,7 +76,7 @@ async function haCall(path, payload) {
 }
 async function notify(p, adminUrl) {
   const o = await options();
-  const title = 'Kolędujmy: ' + (p.kind === 'edit' ? 'poprawka pieśni' : 'nowa pieśń');
+  const title = 'Śpiewajmy: ' + (p.kind === 'edit' ? 'poprawka pieśni' : 'nowa pieśń');
   const message = `„${p.title}”${p.author ? ' – od ' + p.author : ''}${p.note ? '\n' + p.note : ''}\n${adminUrl}`;
   await haCall('persistent_notification/create', { title, message, notification_id: 'koledujmy_' + p.id });
   const svc = (o.notify_service || '').replace(/^notify\./, '').trim();
@@ -104,7 +105,7 @@ async function publishedSong(id) {
 }
 
 // Adres klienta: za reverse proxy ostatni wpis X-Forwarded-For dopisuje nasze proxy (wcześniejsze można podrobić)
-function clientIp(req) {
+export function clientIp(req) {
   const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean);
   return xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || '');
 }
@@ -157,6 +158,15 @@ export async function handleProposals(req, res, url) {
       if (p === '/api/admin/list') {
         const items = (await list()).map(({ cho, ...x }) => x);
         return json(res, 200, { items, github: !!o.github_token, repo: o.github_repo }), true;
+      }
+      if (p === '/api/admin/codes') {
+        if (req.method === 'POST') {
+          const b = await body(req, 4096);
+          if (b.action === 'create') { const code = await createCode(b.book || 'neo', b.label); return json(res, 200, { code, codes: await listCodes() }), true; }
+          if (b.action === 'revoke' || b.action === 'restore') await setRevoked(b.code, b.action === 'revoke');
+          else return json(res, 400, { error: 'Nieznane polecenie.' }), true;
+        }
+        return json(res, 200, { codes: await listCodes(), books: LOCKED }), true;
       }
       if (p === '/api/admin/item') {
         const it = await load(url.searchParams.get('id'));

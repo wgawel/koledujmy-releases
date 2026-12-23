@@ -1,7 +1,7 @@
 {
-  "name": "Kolędujmy – śpiewnik kolęd",
-  "short_name": "Kolędujmy",
-  "description": "Śpiewnik kolęd z akordami, nutami i wspólnym śpiewaniem",
+  "name": "Śpiewajmy – śpiewnik",
+  "short_name": "Śpiewajmy",
+  "description": "Śpiewnik z akordami, nutami i wspólnym śpiewaniem",
   "lang": "pl",
   "id": "/app/",
   "start_url": "./",

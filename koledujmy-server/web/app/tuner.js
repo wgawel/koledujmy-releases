@@ -1,4 +1,4 @@
-/* Kolędujmy – stroik: gitara, ukulele, skrzypce. Wykrywanie wysokości dźwięku metodą YIN,
+/* Śpiewajmy – stroik: gitara, ukulele, skrzypce. Wykrywanie wysokości dźwięku metodą YIN,
    tryb automatyczny (najbliższa struna) i ręczny (wybrana struna + dźwięk wzorcowy). */
 (function () {
   'use strict';
@@ -265,7 +265,7 @@
       s.timer = setInterval(analyse, 45);
       s.raf = requestAnimationFrame(frame);
     } catch (e) {
-      const msg = e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'Brak dostępu do mikrofonu. Zezwól na mikrofon dla Kolędujmy w ustawieniach telefonu lub przeglądarki.'
+      const msg = e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'Brak dostępu do mikrofonu. Zezwól na mikrofon dla Śpiewajmy w ustawieniach telefonu lub przeglądarki.'
         : e.name === 'NotFoundError' ? 'Nie znaleziono mikrofonu.'
         : e.name === 'NoMedia' ? 'Ta przeglądarka nie daje dostępu do mikrofonu.'
         : 'Stroik słucha przez mikrofon. Stuknij, aby zacząć.';

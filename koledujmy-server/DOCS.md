@@ -1,4 +1,4 @@
-# Kolędujmy – serwer sesji
+# Śpiewajmy – serwer sesji
 
 Serwer pośredniczy między aplikacją prowadzącego a gośćmi w **sesji globalnej** (bez wspólnego Wi-Fi).
 Udostępnia stronę dla gości i połączenie WebSocket `/ws` na porcie **8090**.
@@ -22,7 +22,11 @@ i aktualizuje się sama po aktualizacji dodatku.
 Użytkownicy mogą z edytora w aplikacji wysłać nową pieśń albo poprawkę istniejącej. Propozycje czekają w panelu
 `https://…/admin`, a w Home Assistant pojawia się powiadomienie.
 
-Konfiguracja dodatku:
+## Kody śpiewników
+Śpiewy Drogi serwer podaje tylko z kodem. Kody tworzysz i unieważniasz w panelu `https://…/admin` → *Kody śpiewników*
+(potrzebne `admin_password`). Lista jest w danych dodatku (`/data/kody.json`): odinstalowanie dodatku ją usuwa, aktualizacja nie.
+
+## Konfiguracja dodatku
 - `admin_password` – hasło do panelu (co najmniej 8 znaków; najlepiej długie, losowe).
 - `github_token` – token GitHub (fine-grained) z dostępem *Contents: Read and write* tylko do repozytorium
   z pieśniami (`wgawel/koledujmy-songs`) – nie daje dostępu do kodu aplikacji. Bez niego propozycje można przeglądać,
