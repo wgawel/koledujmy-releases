@@ -83,7 +83,7 @@
     const song = Kol.parseSong(cho);
     return {
       id, cho, src, modified, original, song,
-      search: Kol.normalize(song.title + ' ' + song.subtitle + ' ' + Kol.firstLyrics(song, 3) + ' ' + cho.replace(/\{(start_of_abc|soa)[^}]*\}[\s\S]*?\{(end_of_abc|eoa)\}/gi, '').replace(/\[[^\]]*\]|\{[^}]*\}|\|.*$/gm, '')),
+      search: Kol.searchIndex(song, cho.replace(/\{(start_of_abc|soa)[^}]*\}[\s\S]*?\{(end_of_abc|eoa)\}/gi, '').replace(/\[[^\]]*\]|\{[^}]*\}|\|.*$/gm, '')),
       christmas: /kol|boże|boze|narodz|pastor|christmas|navidad|natale/i.test(song.category) || src === 'sem' || src === 'wyw',
       advent: /adwent|advent/i.test(song.category),
       popular: /\{tags?:[^}]*popularne/i.test(original || cho), // {tags: popularne} w pliku pieśni
@@ -224,12 +224,10 @@
     return list;
   }
   function filtered() {
-    const q = Kol.normalize(listQuery).trim();
-    const words = q.split(/\s+/).filter(Boolean);
     if (listFilter === 'recent') {
-      return recent.map(r => byId[r.id]).filter(Boolean).filter(s => words.every(w => s.search.includes(w)));
+      return Kol.searchSongs(recent.map(r => byId[r.id]).filter(Boolean), listQuery);
     }
-    return songs.filter(s => {
+    return Kol.searchSongs(songs.filter(s => {
       switch (listFilter) {
         case 'fav': if (!favs.has(s.id)) return false; break;
         case 'pop': if (!s.popular) return false; break;
@@ -242,8 +240,8 @@
         case 'trad': case 'sem': case 'neo': case 'kol': case 'wyw': case 'u': if (s.src !== listFilter && !(listFilter === 'u' && s.modified)) return false; break;
         default: break;
       }
-      return words.every(w => s.search.includes(w));
-    });
+      return true;
+    }), listQuery);
   }
   function itemHtml(s) {
     const tags = [];
@@ -1248,8 +1246,7 @@
       <div class="btns" style="position:sticky;bottom:0;background:var(--card);padding-top:8px"><button class="btn" id="pk-done">Gotowe</button></div>`, el => {
       const list = el.querySelector('#pk-list'), q = el.querySelector('#pk-q');
       const draw = () => {
-        const words = Kol.normalize(q.value).trim().split(/\s+/).filter(Boolean);
-        list.innerHTML = songs.filter(s => words.every(w => s.search.includes(w))).map(s =>
+        list.innerHTML = Kol.searchSongs(songs, q.value).map(s =>
           `<li class="pkrow${printList.includes(s.id) ? ' on' : ''}" data-pk="${esc(s.id)}"><span class="ck"></span><span class="pt">${esc(s.song.title)}</span></li>`).join('');
       };
       list.onclick = e => {

@@ -67,7 +67,7 @@
       catalog = (m.songs || []).map(x => ({ id: x.id, cho: x.cho, song: Kol.parseSong(x.cho) }));
       catalog.sort((a, b) => a.song.title.localeCompare(b.song.title, 'pl'));
       byId = {}; catalog.forEach(s => { byId[s.id] = s; });
-      catalog.forEach(s => { s.search = Kol.normalize(s.song.title + ' ' + Kol.firstLyrics(s.song, 3)); });
+      catalog.forEach(s => { s.search = Kol.searchIndex(s.song); });
       render();
     } else if (m.t === 'state') {
       const prev = state;
@@ -130,8 +130,7 @@
   }
 
   function listHtml(q) {
-    const words = Kol.normalize(q || '').trim().split(/\s+/).filter(Boolean);
-    const list = catalog.filter(s => words.every(w => s.search.includes(w)));
+    const list = Kol.searchSongs(catalog, q);
     const queued = new Set((state && state.queue || []).map(x => x.id));
     return list.map(s => `<li class="item"><div class="main" data-prev="${esc(s.id)}"><div class="t">${esc(s.song.title)}</div><div class="s">${esc(s.song.subtitle || Kol.firstLyrics(s.song, 1))}</div></div>
       ${queued.has(s.id) ? '<span class="tag">w kolejce</span>' : ''}</li>`).join('') || '<div class="empty">Nic nie znaleziono.</div>';

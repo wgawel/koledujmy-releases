@@ -687,6 +687,99 @@
     return String(s || '').toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9а-яіїєґ ]+/g, ' ');
   }
 
+  // ---------- Wyszukiwanie ----------
+  const searchText = s => normalize(s).replace(/\s+/g, ' ').trim();
+  // Indeks pieśni: spacja na początku i końcu pozwala szukać całych słów zwykłym includes().
+  function searchIndex(song, lyrics) {
+    const pad = s => ' ' + searchText(s) + ' ';
+    return { title: pad(song.title), sub: pad(song.subtitle), first: pad(firstLyrics(song, 3)), all: pad([song.title, song.subtitle, firstLyrics(song, 3), lyrics || ''].join(' ')) };
+  }
+  // Trafność: 0 = nie pasuje; im więcej, tym lepiej. Tytuł przed początkiem tekstu, dokładna fraza przed rozrzuconymi słowami.
+  function searchScore(ix, q, words) {
+    if (!words.every(w => ix.all.includes(w))) return 0;
+    const whole = ' ' + q + ' ', start = ' ' + q; // start: ostatnie słowo może być jeszcze niedopisane
+    if (ix.title === whole) return 100;
+    if (ix.title.startsWith(whole)) return 95;
+    if (ix.title.startsWith(start)) return 90;
+    if (ix.title.includes(whole)) return 85;
+    if (ix.title.includes(start)) return 80;
+    if (words.every(w => ix.title.includes(' ' + w))) return 75;
+    if (ix.first.startsWith(start)) return 70;
+    if (ix.sub.includes(start)) return 65;
+    if (ix.first.includes(start)) return 60;
+    if (ix.all.includes(whole)) return 55;
+    if (ix.all.includes(start)) return 50;
+    if (words.every(w => ix.title.includes(w))) return 45;
+    if (words.every(w => ix.all.includes(' ' + w + ' '))) return 30;
+    if (words.every(w => ix.all.includes(' ' + w))) return 20;
+    return 10;
+  }
+  // Liczba pomyłek (zła, brakująca, zbędna litera, zamiana sąsiednich). mode: '' całe słowo b, 'prefix' początek b, 'inside' dowolny fragment b.
+  function typos(a, b, mode, max) { // powyżej max przerywa i zwraca 99
+    const n = b.length;
+    let pp = null, p = [], best = Infinity, low = 0;
+    for (let j = 0; j <= n; j++) p.push(mode === 'inside' ? 0 : j);
+    for (let i = 1; i <= a.length; i++) {
+      const c = [i];
+      let m = i;
+      for (let j = 1; j <= n; j++) {
+        let v = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, pp[j - 2] + 1);
+        c.push(v); if (v < m) m = v;
+      }
+      if (m > max && low > max) return 99; // dwa wiersze, bo zamiana liter sięga dwa wstecz
+      low = m; pp = p; p = c;
+    }
+    if (!mode) return p[n];
+    for (const v of p) if (v < best) best = v;
+    return best;
+  }
+  // Trafność mimo literówek; zawsze poniżej dokładnej frazy (50). memo: słowo z pieśni -> liczba pomyłek, osobno dla każdego słowa zapytania.
+  function fuzzyScore(ix, q, words, memo) {
+    const max = q.length < 4 ? 0 : q.length < 8 ? 1 : q.length < 14 ? 2 : 3;
+    const title = ix.title.trim(), first = ix.first.trim();
+    const near = (text, short) => { // suma pomyłek, gdy każde słowo ma w tekście podobne; inaczej -1
+      const tw = text.split(' ');
+      let sum = 0;
+      for (let k = 0; k < words.length; k++) {
+        const w = words[k], lim = w.length < 3 || (w.length === 3 && !short) ? 0 : w.length < 8 ? 1 : 2;
+        let d = 99;
+        for (const t of tw) {
+          if (t.length < w.length - lim) continue;
+          let x = memo[k].get(t);
+          if (x === undefined) { x = typos(w, t, k === words.length - 1 ? 'prefix' : '', w.length < 8 ? 1 : 2); memo[k].set(t, x); }
+          if (x < d) { d = x; if (!d) break; }
+        }
+        if (d > lim) return -1;
+        sum += d;
+      }
+      return sum;
+    };
+    let d;
+    if (max && Math.abs(title.length - q.length) <= max && (d = typos(q, title, '', max)) <= max) return 49.5 - d / 10;
+    if (max && (d = typos(q, title, 'inside', max)) <= max) return 48 - d + (typos(q, title, 'prefix', max) === d ? 0.5 : 0);
+    if ((d = near(title, true)) >= 0) return 44 - Math.min(d, 4);
+    if (max && (d = typos(q, first, 'inside', max)) <= max) return 39 - d;
+    if ((d = near(ix.all.trim(), false)) >= 0) return 9 - Math.min(d, 8);
+    return 0;
+  }
+  // Pasujące pieśni (z polem search = searchIndex) od najtrafniejszych; przy remisie popularne, potem dotychczasowa kolejność.
+  function searchSongs(list, query) {
+    const q = searchText(query);
+    if (!q) return list.slice();
+    const words = q.split(' ');
+    let hits = list.map(s => ({ s, n: searchScore(s.search, q, words) }));
+    // Literówki sprawdzamy tylko wtedy, gdy nigdzie nie ma dokładnej frazy.
+    if (q.length > 2 && !hits.some(x => x.n >= 50)) {
+      const memo = words.map(() => new Map());
+      const fuzzy = hits.map(x => fuzzyScore(x.s.search, q, words, memo));
+      const good = fuzzy.some(n => n >= 35); // jest podobny tytuł lub początek: pomijamy luźne trafienia w dalszym tekście
+      hits = hits.map((x, i) => ({ s: x.s, n: Math.max(x.n, good && fuzzy[i] < 10 ? 0 : fuzzy[i]) }));
+    }
+    return hits.filter(x => x.n)
+      .sort((a, b) => b.n - a.n || (b.s.popular ? 1 : 0) - (a.s.popular ? 1 : 0)).map(x => x.s);
+  }
+
   function firstLyrics(song, n) {
     const out = [];
     for (const s of song.sections) for (const l of s.lines) { if (!l.comment) { out.push(lineText(l)); if (out.length >= (n || 1)) return out.join(' / '); } }
@@ -884,7 +977,7 @@ A pokój na ziemi. | C G C`;
 
   global.Kol = {
     parseChord, chordName, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
-    allChords, hasChords, easyChord, normalize, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
+    allChords, hasChords, easyChord, normalize, searchIndex, searchSongs, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
     PL_NAMES, INT_NAMES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
