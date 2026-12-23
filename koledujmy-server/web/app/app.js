@@ -329,6 +329,11 @@
   function variantDefault(s) { return simpleVariant(s) && !!settings.simpleChords; }
   function variantOn(s) { if (!hasVariant(s)) return false; const v = prefs(s.id).v; return v === null || v === undefined ? variantDefault(s) : !!v; }
   function songFor(s) { return variantOn(s) ? Kol.applyVariant(s.song, 0) : s.song; }
+  function variantSwitch(s) {
+    if (!hasVariant(s)) return '';
+    const on = variantOn(s), simple = simpleVariant(s), base = simple ? 'Pełne akordy' : s.song.abcName || 'Wersja podstawowa';
+    return `<div class="varsw" role="group" aria-label="${simple ? 'Wersja akordów' : 'Melodia'}"><button class="${on ? '' : 'on'}" data-var="0">${esc(base)}</button><button class="${on ? 'on' : ''}" data-var="1">${esc(s.song.variants[0].name)}</button></div>`;
+  }
   /** O ile półtonów przestawić akordy, żeby pasowały do nut (null = nie trzeba). */
   // Pieśń z zapisem ABC może mieć też skan oryginału (do porównania); zapis ABC jest już w tonacji akordów.
   let scanOf = null;
@@ -359,7 +364,7 @@
     if (!el.isConnected) return;
     const zoom = 0.8 * settings.notesZoom / 100;
     const w = Math.max(240, el.clientWidth || window.innerWidth);
-    const abc = s.song.abc.split('\n').filter(l => !/^\s*[TQ]:/.test(l)).join('\n'); // tytuł i tempo są zbędne w aplikacji
+    const abc = songFor(s).abc.split('\n').filter(l => !/^\s*[TQ]:/.test(l)).join('\n'); // tytuł i tempo są zbędne w aplikacji
     const fg = getComputedStyle(document.body).color;
     el.innerHTML = '';
     window.ABCJS.renderAbc(el, abc, {
@@ -381,7 +386,8 @@
     const swap = s.song.abc && s.notes ? `<div class="nswap"><button class="btn sec2 sm" id="nswap">${abcOn(s) ? 'Pokaż skan oryginału' : 'Wróć do nut dopasowanych do akordów'}</button></div>` : '';
     if (abcOn(s)) {
       const txt = Kol.renderSong(s.song, { chords: 'hide', notation: settings.notation }).html;
-      return `<div class="notes abc" id="notes"><div id="abcout" class="abcout" role="img" aria-label="Nuty: ${esc(s.song.title)}"><div class="nload">Wczytuję nuty…</div></div>
+      const two = hasVariant(s) && s.song.variants[0].abc ? `<div class="wrap nvar">${variantSwitch(s)}</div>` : ''; // dwie melodie: przełącznik jak przy tekście
+      return `<div class="notes abc" id="notes">${two}<div id="abcout" class="abcout" role="img" aria-label="Nuty: ${esc(s.song.title)}"><div class="nload">Wczytuję nuty…</div></div>
         <div class="wrap"><div class="song no-chords abctext">${txt}</div></div>${swap}</div>`;
     }
     const n = s.notes;
@@ -452,8 +458,9 @@
     const nt = notesShift(s);
     if (p.t && p.t !== nt) capoInfo.push(`<span class="capo">Transpozycja ${p.t > 0 ? '+' : ''}${p.t}</span>`);
     if (nt !== null && r.hasChords && mode !== 'hide') capoInfo.push(p.t === nt ? '<button class="capo tonotes on" id="tonotes" data-t="0">Tonacja jak w nutach · cofnij</button>' : `<button class="capo tonotes" id="tonotes" data-t="${nt}">Dopasuj akordy do nut (${nt > 0 ? '+' : '−'}${Math.abs(nt)})</button>`);
-    const varBox = hasVariant(s) && mode !== 'hide' && r.hasChords ? `<div class="varsw" role="group" aria-label="Wersja akordów"><button class="${vOn ? '' : 'on'}" data-var="0">${simpleVariant(s) ? 'Pełne akordy' : 'Wersja podstawowa'}</button><button class="${vOn ? 'on' : ''}" data-var="1">${esc(s.song.variants[0].name)}</button></div>` : '';
-    const strumBox = s.song.strum && mode !== 'hide' ? `<button class="strumbox" id="strumhelp" aria-label="Bicie – wyjaśnienie"><span class="lbl">Bicie${s.song.time ? ' · ' + esc(s.song.time) : ''}</span>${Kol.strumHtml(s.song.strum, s.song.time)}${s.song.strumNote ? `<span class="note">${esc(s.song.strumNote)}</span>` : ''}</button>` : '';
+    const varBox = mode !== 'hide' && r.hasChords ? variantSwitch(s) : '';
+    const sv = songFor(s);
+    const strumBox = sv.strum && mode !== 'hide' ? `<button class="strumbox" id="strumhelp" aria-label="Bicie – wyjaśnienie"><span class="lbl">Bicie${sv.time ? ' · ' + esc(sv.time) : ''}</span>${Kol.strumHtml(sv.strum, sv.time)}${sv.strumNote ? `<span class="note">${esc(sv.strumNote)}</span>` : ''}</button>` : '';
     const live = Session.active && Session.current && Session.current.id === s.id;
     const modeLabel = { show: 'Akordy', easy: 'Łatwe', hide: 'Bez' }[mode];
     const uke = settings.instrument === 'ukulele';

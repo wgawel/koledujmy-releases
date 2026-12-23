@@ -143,6 +143,9 @@
   // ---------- Format pieśni (ChordPro + chwyty na końcu wiersza po „|”) ----------
   const LABEL_RE = /^((?:K\.\s*W\.|\d{1,2}[.)]|[IVX]{1,4}\.|Ref(?:ren)?\.?:?|Rit\.?:?|Refrain:?|Chorus:?|Ref\s*:|K\.|W\.|Solo:?|Wszyscy:?|Insieme:?)\s+)/i;
 
+  /** „D DU DU | uwaga” → { strum, strumNote } */
+  function parseStrum(val) { const k = val.indexOf('|'); return { strum: (k >= 0 ? val.slice(0, k) : val).trim(), strumNote: k >= 0 ? val.slice(k + 1).trim() : '' }; }
+
   function parseSong(text, extra) {
     const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], sections: [], abc: '', variants: [], raw: text };
     Object.assign(song, extra || {});
@@ -154,22 +157,29 @@
     const endSection = () => { cur = null; explicit = false; };
     const meta = {};
     let abc = null; // zapis nutowy ABC między {start_of_abc} a {end_of_abc}
+    let abcName = ''; // {start_of_abc: nazwa}: nazwa wariantu = nuty drugiej melodii, inna = nazwa melodii podstawowej
+    const named = [];
     let variant = null; // inny zestaw akordów (np. prostszy) między {start_of_variant: nazwa} a {end_of_variant}
     for (const rawLine of lines) {
       const line = rawLine.replace(/\s+$/, '');
       if (variant !== null) {
         if (/^\s*\{\s*(end_of_variant|eovar)\s*\}\s*$/i.test(line)) { if (variant.lines.length) song.variants.push(variant); variant = null; }
-        else if (line.trim() && !/^\s*[#{]/.test(line)) variant.lines.push(parseLine(line, song.notation));
+        else if (/^\s*\{/.test(line)) { // druga melodia może mieć własne metrum i bicie
+          const vd = /^\s*\{\s*([a-zA-Z_]+)\s*:\s*(.*?)\s*\}\s*$/.exec(line), k = vd ? vd[1].toLowerCase() : '';
+          if (k === 'time' || k === 'metrum') variant.time = vd[2];
+          else if (k === 'strum' || k === 'strumming' || k === 'bicie') Object.assign(variant, parseStrum(vd[2]));
+        } else if (line.trim() && !/^\s*#/.test(line)) variant.lines.push(parseLine(line, song.notation));
         continue;
       }
       const vm = /^\s*\{\s*(?:start_of_variant|sovar)\s*(?::\s*(.*?))?\s*\}\s*$/i.exec(line);
       if (vm) { variant = { name: vm[1] || 'Prostsze akordy', lines: [] }; continue; }
       if (abc !== null) {
-        if (/^\s*\{\s*(end_of_abc|eoa)\s*\}\s*$/i.test(line)) { song.abc = (song.abc ? song.abc + '\n\n' : '') + abc.join('\n'); abc = null; }
+        if (/^\s*\{\s*(end_of_abc|eoa)\s*\}\s*$/i.test(line)) { if (abcName) named.push({ name: abcName, abc: abc.join('\n') }); else song.abc = (song.abc ? song.abc + '\n\n' : '') + abc.join('\n'); abc = null; }
         else abc.push(rawLine);
         continue;
       }
-      if (/^\s*\{\s*(start_of_abc|soa)\s*(:[^}]*)?\}\s*$/i.test(line)) { abc = []; continue; }
+      const am = /^\s*\{\s*(?:start_of_abc|soa)\s*(?::([^}]*))?\}\s*$/i.exec(line);
+      if (am) { abc = []; abcName = (am[1] || '').trim(); continue; }
       const d = /^\s*\{\s*([a-zA-Z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/.exec(line);
       if (d) {
         const name = d[1].toLowerCase(), val = (d[2] || '').trim();
@@ -183,7 +193,7 @@
           case 'key': song.key = val; break;
           case 'capo': song.capo = parseInt(val, 10) || 0; break;
           case 'time': case 'metrum': song.time = val; break;
-          case 'strum': case 'strumming': case 'bicie': { const k = val.indexOf('|'); song.strum = (k >= 0 ? val.slice(0, k) : val).trim(); song.strumNote = k >= 0 ? val.slice(k + 1).trim() : ''; break; }
+          case 'strum': case 'strumming': case 'bicie': Object.assign(song, parseStrum(val)); break;
           case 'tags': case 'tag': song.tags = val.split(/[,;]/).map(s => s.trim()).filter(Boolean); break;
           case 'artist': case 'composer': case 'lyricist': case 'author': meta[name] = val; break;
           case 'start_of_chorus': case 'soc': startSection('chorus', val || 'Ref.'); explicit = true; break;
@@ -215,6 +225,11 @@
       cur.lines.push(parsed);
     }
     song.meta = meta;
+    for (const n of named) {
+      const v = song.variants.find(x => normalize(x.name) === normalize(n.name));
+      if (v) v.abc = n.abc;
+      else if (!song.abc) { song.abc = n.abc; song.abcName = n.name; }
+    }
     if (!song.title) {
       const first = song.sections.flatMap(s => s.lines).find(l => !l.comment);
       song.title = first ? lineText(first).replace(/[,.;:!?]+$/, '') : 'Bez tytułu';
@@ -390,7 +405,7 @@
   // Klucz porównania wierszy: sam tekst, bez interpunkcji i wielkości liter
   function lineKey(l) { return lineText(l).toLowerCase().replace(/\(\s*\d+\s*x\s*\)|\(\s*x\s*\d+\s*\)/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
 
-  /** Zwraca kopię pieśni z akordami wariantu nr idx (pozostałe wiersze bez zmian). */
+  /** Zwraca kopię pieśni z akordami wariantu nr idx (pozostałe wiersze bez zmian). Druga melodia wnosi też swoje nuty, metrum i bicie. */
   function applyVariant(song, idx) {
     const v = song.variants && song.variants[idx];
     if (!v) return song;
@@ -423,7 +438,8 @@
       const vl = bySig[sig(l)];
       return vl ? withChords(l, vl) : l;
     }) }));
-    return { ...song, sections };
+    const own = v.time ? { time: v.time, strum: v.strum || '', strumNote: v.strumNote || '' } : {};
+    return { ...song, ...own, abc: v.abc || song.abc, sections };
   }
 
   /**
