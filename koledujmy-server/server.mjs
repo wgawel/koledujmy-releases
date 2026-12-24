@@ -12,6 +12,23 @@ const WEB_DIR = process.env.WEB_DIR || new URL('./web', import.meta.url).pathnam
 const ROOM_TTL_MS = 6 * 3600 * 1000;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.webp': 'image/webp' };
 
+// Dawny adres (koledujmy.…) pokazuje tylko informację o nowym; reszta działa pod nowym adresem
+const OLD_HOST = /^koledujmy\./i, NEW_URL = process.env.NEW_URL || 'https://spiewajmy.gaw.ovh';
+function oldAddress(req, res, url) {
+  const p = url.pathname, HEAD = { 'cache-control': 'no-store', 'access-control-allow-origin': '*' };
+  if (p === '/app/sw.js') { // zainstalowana dawna strona: usuń jej kopię i pokaż informację
+    res.writeHead(200, { 'content-type': MIME['.js'], ...HEAD });
+    res.end("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())await caches.delete(k);await self.registration.unregister();for(const c of await self.clients.matchAll({type:'window'}))c.navigate(c.url);})()));");
+    return;
+  }
+  if (/^\/(api|songs|notes)\//.test(p)) { res.writeHead(410, { 'content-type': MIME['.json'], ...HEAD }); res.end(JSON.stringify({ error: 'Adres się zmienił: ' + NEW_URL })); return; }
+  const to = NEW_URL + (/^\/(app\/|admin|android|apk|s\/[A-Za-z0-9]+)?$/.test(p) ? p : '/') + (/^\?r=[A-Za-z0-9]{3,12}$/.test(url.search) ? url.search : '');
+  res.writeHead(200, { 'content-type': MIME['.html'], ...HEAD });
+  res.end(`<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Śpiewajmy – nowy adres</title>
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:18px/1.5 system-ui,sans-serif;background:light-dark(#fbf7ef,#0f1420);color:light-dark(#2a211b,#eee8dc)}main{max-width:30em;padding:24px}h1{font:600 30px/1.25 Georgia,serif;margin:0 0 12px}a.b{display:inline-block;margin-top:12px;padding:13px 22px;border-radius:24px;background:#a4202e;color:#fff;text-decoration:none;font-weight:600}p{margin:0 0 10px}</style></head>
+<body><main><h1>Kolędujmy to teraz Śpiewajmy</h1><p>Śpiewnik ma nową nazwę i nowy adres: <b>${NEW_URL.replace('https://', '')}</b>.</p><p>Zapisz go w zakładkach. Jeśli masz śpiewnik na ekranie początkowym, usuń starą ikonę i dodaj nową.</p><a class="b" href="${to}">Przejdź do Śpiewajmy</a></main></body></html>`);
+}
+
 /** room -> { key, host, guests: Map<gid,{ws,name}>, catalog, state, last } */
 const rooms = new Map();
 
@@ -19,6 +36,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
+    if (OLD_HOST.test(req.headers.host || '')) return oldAddress(req, res, url);
     if (await handleProposals(req, res, url)) return;
     if (await handleSongs(req, res, url)) return;
     let p = decodeURIComponent(url.pathname);
@@ -39,13 +57,13 @@ const server = http.createServer(async (req, res) => {
 });
 
 // Najnowsza stabilna wersja APK z repozytorium wydań (adres zapamiętany na 10 minut)
-const RELEASES = process.env.RELEASES_REPO || 'wgawel/koledujmy-releases';
+const RELEASES = process.env.RELEASES_REPO || 'wgawel/spiewajmy-releases';
 let apk = { url: '', at: 0 };
 async function redirectApk(res) {
   const fallback = `https://github.com/${RELEASES}/releases/latest`;
   if (!apk.url || Date.now() - apk.at > 600000) {
     try {
-      const r = await fetch(`https://api.github.com/repos/${RELEASES}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'koledujmy-server' }, signal: AbortSignal.timeout(5000) });
+      const r = await fetch(`https://api.github.com/repos/${RELEASES}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'spiewajmy-server' }, signal: AbortSignal.timeout(5000) });
       const j = r.ok ? await r.json() : null;
       const a = j && (j.assets || []).find(x => /\.apk$/i.test(x.name));
       if (a) apk = { url: a.browser_download_url, at: Date.now() };

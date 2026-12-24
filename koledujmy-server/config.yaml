@@ -1,8 +1,8 @@
 name: "Śpiewajmy – serwer sesji"
-version: "1.0.71-test"
+version: "1.0.73-test"
 slug: koledujmy
 description: "Serwer sesji globalnej aplikacji Śpiewajmy – śpiewniki i wspólne śpiewanie przez internet"
-url: "https://github.com/wgawel/koledujmy-releases"
+url: "https://github.com/wgawel/spiewajmy-releases"
 arch:
   - amd64
   - aarch64
@@ -18,10 +18,10 @@ homeassistant_api: true
 options:
   admin_password: ""
   github_token: ""
-  github_repo: "wgawel/koledujmy-songs"
+  github_repo: "wgawel/spiewajmy-songs"
   github_branch: "main"
   notify_service: ""
-  public_url: "https://koledujmy.gaw.ovh"
+  public_url: "https://spiewajmy.gaw.ovh"
 schema:
   admin_password: password
   github_token: password

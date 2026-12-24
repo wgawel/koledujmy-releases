@@ -2,7 +2,7 @@
 // zatwierdzanie (zapis do repozytorium przez GitHub API) i powiadomienie w Home Assistant.
 import { readFile, writeFile, mkdir, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { listCodes, createCode, setRevoked, LOCKED } from './codes.mjs';
+import { register, sync, adminList, adminAct, adminStats } from './devices.mjs';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
@@ -13,9 +13,9 @@ const MAX_PENDING = 500;
 
 // Adres panelu w powiadomieniu pochodzi z konfiguracji, a nie z nagłówków żądania:
 // propozycję może wysłać każdy, więc nagłówek Host/X-Forwarded-Host mógłby podstawić cudzy adres.
-const DEFAULT_URL = 'https://koledujmy.gaw.ovh';
+const DEFAULT_URL = 'https://spiewajmy.gaw.ovh', OLD_URL = 'https://koledujmy.gaw.ovh'; // stary adres z konfiguracji dodatku zamieniamy na nowy
 function publicUrl(v) {
-  try { const u = new URL(String(v || '').trim() || DEFAULT_URL); if (/^https?:$/.test(u.protocol)) return u.origin + u.pathname.replace(/\/+$/, ''); } catch (e) { /* zły adres w konfiguracji */ }
+  try { const t = String(v || '').trim().replace(/\/+$/, ''), u = new URL(!t || t === OLD_URL ? DEFAULT_URL : t); if (/^https?:$/.test(u.protocol)) return u.origin + u.pathname.replace(/\/+$/, ''); } catch (e) { /* zły adres w konfiguracji */ }
   return DEFAULT_URL;
 }
 
@@ -25,15 +25,15 @@ export async function options() {
   return {
     admin_password: o.admin_password || process.env.ADMIN_PASSWORD || '',
     github_token: o.github_token || process.env.KOL_GITHUB_TOKEN || '',
-    // pieśni są w osobnym repozytorium; dawna wartość domyślna (repozytorium aplikacji) jest zamieniana
-    github_repo: (o.github_repo && o.github_repo !== 'wgawel/koledujmy' ? o.github_repo : '') || process.env.KOL_GITHUB_REPO || 'wgawel/koledujmy-songs',
+    // dawne nazwy repozytoriów z konfiguracji dodatku są zamieniane na nową
+    github_repo: (o.github_repo && !/^wgawel\/koledujmy(-songs)?$/.test(o.github_repo) ? o.github_repo : '') || process.env.KOL_GITHUB_REPO || 'wgawel/spiewajmy-songs',
     github_branch: o.github_branch || process.env.KOL_GITHUB_BRANCH || 'main',
     notify_service: o.notify_service || process.env.NOTIFY_SERVICE || '',
     public_url: publicUrl(o.public_url || process.env.PUBLIC_URL),
   };
 }
 
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type, x-admin', 'access-control-max-age': '86400' };
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type, x-admin, x-device, x-key', 'access-control-max-age': '86400' };
 function json(res, code, obj) { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...CORS }); res.end(JSON.stringify(obj)); }
 async function body(req, limit = MAX_CHO + 8192) {
   const chunks = []; let n = 0;
@@ -78,7 +78,7 @@ async function notify(p, adminUrl) {
   const o = await options();
   const title = 'Śpiewajmy: ' + (p.kind === 'edit' ? 'poprawka pieśni' : 'nowa pieśń');
   const message = `„${p.title}”${p.author ? ' – od ' + p.author : ''}${p.note ? '\n' + p.note : ''}\n${adminUrl}`;
-  await haCall('persistent_notification/create', { title, message, notification_id: 'koledujmy_' + p.id });
+  await haCall('persistent_notification/create', { title, message, notification_id: 'spiewajmy_' + p.id });
   const svc = (o.notify_service || '').replace(/^notify\./, '').trim();
   if (/^[a-z0-9_]+$/.test(svc)) await haCall('notify/' + svc, { title, message: message.replace(/\n[^\n]*$/, ''), data: { url: adminUrl, clickAction: adminUrl } });
 }
@@ -86,7 +86,7 @@ async function notify(p, adminUrl) {
 // ---------- GitHub ----------
 async function gh(o, method, path, payload) {
   const r = await fetch('https://api.github.com' + path, {
-    method, headers: { authorization: 'Bearer ' + o.github_token, accept: 'application/vnd.github+json', 'user-agent': 'koledujmy-server', 'x-github-api-version': '2022-11-28', ...(payload ? { 'content-type': 'application/json' } : {}) },
+    method, headers: { authorization: 'Bearer ' + o.github_token, accept: 'application/vnd.github+json', 'user-agent': 'spiewajmy-server', 'x-github-api-version': '2022-11-28', ...(payload ? { 'content-type': 'application/json' } : {}) },
     body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(15000),
   });
   const j = await r.json().catch(() => ({}));
@@ -150,6 +150,11 @@ export async function handleProposals(req, res, url) {
       notify(item, `${(await options()).public_url}/admin#${item.id}`);
       return json(res, 200, { ok: true, id: item.id }), true;
     }
+    if (p === '/api/device/register' && req.method === 'POST') {
+      if (limited('rej ' + ip, 30, 3600 * 1000)) return json(res, 429, { error: 'Za dużo prób. Spróbuj za godzinę.' }), true;
+      return json(res, 200, await register(await body(req, 4096))), true;
+    }
+    if (p === '/api/device/sync' && req.method === 'POST') return json(res, 200, await sync(req, await body(req, 256 * 1024))), true;
     if (p.startsWith('/api/admin/')) {
       const o = await options();
       if (!o.admin_password) return json(res, 503, { error: 'Ustaw hasło administratora (admin_password, co najmniej 8 znaków) w konfiguracji dodatku.' }), true;
@@ -159,14 +164,15 @@ export async function handleProposals(req, res, url) {
         const items = (await list()).map(({ cho, ...x }) => x);
         return json(res, 200, { items, github: !!o.github_token, repo: o.github_repo }), true;
       }
-      if (p === '/api/admin/codes') {
-        if (req.method === 'POST') {
-          const b = await body(req, 4096);
-          if (b.action === 'create') { const code = await createCode(b.book || 'neo', b.label); return json(res, 200, { code, codes: await listCodes() }), true; }
-          if (b.action === 'revoke' || b.action === 'restore') await setRevoked(b.code, b.action === 'revoke');
-          else return json(res, 400, { error: 'Nieznane polecenie.' }), true;
-        }
-        return json(res, 200, { codes: await listCodes(), books: LOCKED }), true;
+      if (p === '/api/admin/devices') {
+        if (req.method === 'POST') await adminAct(await body(req, 8192));
+        return json(res, 200, await adminList()), true;
+      }
+      if (p === '/api/admin/stats') {
+        const st = await adminStats(parseInt(url.searchParams.get('days'), 10)), names = new Map();
+        try { const { songsData } = await import('./songs.mjs'); for (const x of (await songsData('test')).songs) names.set(x.id, titleOf(x.cho)); } catch (e) { /* bez tytułów */ }
+        st.songs = st.songs.map(([id, n]) => [names.get(id) || (id === 'u' ? 'Własne pieśni użytkowników' : id), n]);
+        return json(res, 200, st), true;
       }
       if (p === '/api/admin/item') {
         const it = await load(url.searchParams.get('id'));
@@ -199,7 +205,7 @@ export async function handleProposals(req, res, url) {
     }
     return json(res, 404, { error: 'Nie znaleziono.' }), true;
   } catch (e) {
-    json(res, e.code && e.code >= 400 && e.code < 600 ? e.code : 500, { error: e.code ? e.message : 'Błąd serwera.' });
+    json(res, e.code && e.code >= 400 && e.code < 600 ? e.code : 500, { error: e.code ? e.message : 'Błąd serwera.', ...(e.extra || {}) });
     if (!e.code) console.error(e);
     return true;
   }

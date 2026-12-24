@@ -42,10 +42,11 @@
   };
   const DEFAULTS = {
     theme: 'auto', notation: 'pl', chords: 'show', repeatChords: true, fontSize: 19, keepScreenOn: true, volumeKeys: true,
-    books: ['koledy', 'ognisko'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://koledujmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
+    books: ['koledy', 'ognisko'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://spiewajmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
     notesMode: false, notesZoom: 100, simpleChords: false,
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
+  if (/^https?:\/\/koledujmy\./.test(settings.serverUrl)) settings.serverUrl = DEFAULTS.serverUrl; // dawny adres
   const saveSettings = () => store.set('settings', settings);
   let favs = new Set(store.get('favs', []));
   let printList = store.get('printList', []);
@@ -57,34 +58,33 @@
   const SOURCE_NAMES = { sem: 'Seminarium RM', u: 'Moje', nad: 'Nadesłana' };
   const SONGS_FORMAT = 2;
   // Pieśni i nuty z serwera śpiewnika (nie z publicznego GitHuba)
-  const serverBase = () => (settings.serverUrl || 'https://koledujmy.gaw.ovh').replace(/\/+$/, '');
+  const serverBase = () => (settings.serverUrl || 'https://spiewajmy.gaw.ovh').replace(/\/+$/, '');
   const channel = () => (settings.channel === 'test' ? 'test' : 'stable');
 
-  // Każdy śpiewnik to osobny plik. Śpiewnik zamknięty (locked) serwer podaje tylko z ważnym kodem,
-  // a do aplikacji nie jest wbudowany. Po unieważnieniu kodu aplikacja usuwa jego pieśni.
+  // ---------- Urządzenie i zgody ----------
+  // Przy pierwszym uruchomieniu aplikacja zgłasza się do serwera i dostaje identyfikator oraz zgody na śpiewniki.
+  // Zgody zmienia administrator; ostatnio znane działają też bez internetu. Pieśni nie są wbudowane w aplikację.
   const BOOKS = Kol.BOOKS;
   const bookInfo = id => BOOKS.find(b => b.id === id);
-  let device = store.get('device', null);
-  if (!device) { device = randomId(16); store.set('device', device); }
-  let codes = store.get('codes', {}); // śpiewnik -> kod
-  const unlocked = id => !bookInfo(id).locked || !!codes[id];
-  const codeHeaders = id => (codes[id] ? { 'x-code': codes[id], 'x-device': device } : {});
-  store.del('remoteSongs'); // dawny wspólny plik pieśni
-  const remote = {}; // śpiewnik -> { version, songs } pobrane bez aktualizacji aplikacji
-  for (const b of BOOKS) if (unlocked(b.id)) remote[b.id] = store.get('book.' + b.id, null);
-  function bookBase(id) {
-    const r = remote[id], bv = bookInfo(id).locked ? 0 : window.BUILTIN_SONGS_VERSION || 0;
-    if (r && r.version > bv && Array.isArray(r.songs)) return { version: r.version, songs: r.songs, remote: true };
-    return { version: bv, songs: bookInfo(id).locked ? [] : (window.BUILTIN_SONGS || []).filter(x => (x.books || ['koledy']).includes(id)), remote: false };
-  }
-  const bookOn = id => settings.books.includes(id) && unlocked(id);
+  let dev = store.get('dev', null);    // { id, key }
+  let perm = store.get('perm', null);  // { state: ok|wait|off|wipe, books: { koledy: true, … } }
+  let consent = store.get('consent', null); // statystyki: true, false albo null (jeszcze nie pytaliśmy)
+  for (const k of ['codes', 'device', 'remoteSongs']) store.del(k); // dawne kody i wspólny plik pieśni
+  const allowed = id => !!(dev && perm && perm.state === 'ok' && perm.books[id]);
+  const authHeaders = () => (dev ? { 'x-device': dev.id, 'x-key': dev.key } : {});
+  const remote = {}; // śpiewnik -> { version, songs } pobrane z serwera
+  for (const b of BOOKS) if (allowed(b.id)) remote[b.id] = store.get('book.' + b.id, null);
+  function bookBase(id) { const r = remote[id]; return r && Array.isArray(r.songs) ? r : { version: 0, songs: [] }; }
+  const bookOn = id => settings.books.includes(id) && allowed(id);
   const booksNow = () => BOOKS.filter(b => bookOn(b.id));
-  let songs = []; let byId = {};
+  let songs = []; let byId = {}; let linkSongs = [];
+  const linkBooks = new Set(); // wyłączone śpiewniki otwarte wyjątkowo przez odsyłacz (do zamknięcia aplikacji)
   function loadSongs() {
     const list = [], have = new Set();
-    for (const book of booksNow()) for (const b of bookBase(book.id).songs) {
+    const temp = new Set(); // pieśni z wyłączonego śpiewnika: tylko dla odsyłaczy z innych aplikacji
+    for (const book of [...booksNow(), ...BOOKS.filter(b => linkBooks.has(b.id) && allowed(b.id) && !bookOn(b.id))]) for (const b of bookBase(book.id).songs) {
       if (have.has(b.id)) continue; // pieśń może być w dwóch śpiewnikach
-      have.add(b.id);
+      have.add(b.id); if (!bookOn(book.id)) temp.add(b.id);
       const s = makeSong(b.id, userSongs[b.id] || b.cho, b.id.split('/')[0], !!userSongs[b.id], b.cho);
       if (b.notes && b.notes.n) s.notes = b.notes;
       list.push(s);
@@ -92,12 +92,12 @@
     for (const id of Object.keys(userSongs)) {
       if (have.has(id)) continue;
       const s = makeSong(id, userSongs[id], 'u', false, null);
-      // własna wersja pieśni z zamkniętego śpiewnika znika razem z nim (wraca po wpisaniu kodu)
-      if (id.startsWith('neo/') && !unlocked('neo')) continue;
+      // własna wersja pieśni ze śpiewnika jest widoczna razem z nim
+      if (!id.startsWith('u/') && !s.books.some(bookOn)) continue;
       list.push(s);
     }
     list.sort((a, b) => a.song.title.localeCompare(b.song.title, 'pl'));
-    songs = list; byId = {}; list.forEach(s => { byId[s.id] = s; });
+    songs = list.filter(s => !temp.has(s.id)); linkSongs = list; byId = {}; list.forEach(s => { byId[s.id] = s; });
   }
   function makeSong(id, cho, src, modified, original) {
     const song = Kol.parseSong(cho);
@@ -219,6 +219,8 @@
     screenOn(!!(settings.keepScreenOn && (view.name === 'song' || view.name === 'tuner' || Session.active)));
     native.call('setVolumeKeys', !!(settings.volumeKeys && view.name === 'song'));
     const app = $('#app');
+    const g = gate();
+    if (g) { app.innerHTML = renderGate(g); bindGate(); renderBanner(); return; }
     if (view.name === 'list') app.innerHTML = renderList();
     else if (view.name === 'song') { app.innerHTML = renderSongView(); if (viewTrackId !== view.id) { viewTrackId = view.id; trackSongView(view.id); } }
     else if (view.name === 'session') app.innerHTML = renderSession();
@@ -239,7 +241,7 @@
     neo: [...COMMON, ['cat:Prekatechumenat', 'Prekatechumenat'], ['cat:Katechumenat', 'Katechumenat'], ['cat:Wybranie', 'Wybranie'], ['cat:Pieśni liturgiczne', 'Liturgiczne'], ['psalm', 'Psalmy'],
       ...tagFilters(['Adwent', 'Boże Narodzenie', 'Wielki Post', 'Pascha', 'Pentecoste', 'Maryjne', 'Dla dzieci', 'Na wejście', 'Znak pokoju', 'Łamanie chleba', 'Komunia z kielichem', 'Na zakończenie']),
       ['notes', 'Z nutami'], ['u', 'Moje']],
-    ognisko: [...COMMON, ['pop', 'Najpopularniejsze'], ...tagFilters(['Harcerskie', 'Szanty', 'Turystyczne', 'Dla dzieci', 'Łatwe chwyty']), ['chords', 'Z akordami'], ['u', 'Moje']],
+    ognisko: [...COMMON, ['pop', 'Najpopularniejsze'], ...tagFilters(['Harcerskie', 'Szanty', 'Turystyczne', 'Rock', 'Reggae', 'Pop', 'Ludowe i biesiadne', 'Patriotyczne', 'Zagraniczne', 'Dla dzieci', 'Łatwe chwyty']), ['tekst', 'Z tekstem'], ['chords', 'Z akordami'], ['u', 'Moje']],
   };
   let book = store.get('book', 'koledy');
   if (!bookOn(book)) book = (booksNow()[0] || BOOKS[0]).id;
@@ -255,6 +257,7 @@
     if (f.startsWith('cat:')) return s.song.category === f.slice(4);
     switch (f) {
       case 'fav': return favs.has(s.id);
+      case 'tekst': return !s.song.link || Kol.hasText(s.song);
       case 'pop': return s.popular;
       case 'chords': return Kol.hasChords(s.song);
       case 'notes': return hasNotes(s);
@@ -282,7 +285,7 @@
     return s ? [s, ...Kol.searchSongs(list.filter(x => x !== s), q)] : null;
   }
   function filtered() {
-    if (listRef) return songs.filter(s => Kol.matchesRef(s.song.ref, listRef));
+    if (listRef) return linkSongs.filter(s => Kol.matchesRef(s.song.ref, listRef));
     const all = bookSongs();
     if (listFilter === 'recent') return Kol.searchSongs(recent.map(r => byId[r.id]).filter(s => s && s.books.includes(book)), listQuery);
     return byNumber(all, listQuery) || Kol.searchSongs(all.filter(s => passes(s, listFilter)), listQuery);
@@ -296,7 +299,7 @@
   function itemHtml(s, other) {
     const tags = other ? [bookInfo(s.books[0]).name] : [];
     if (s.modified) tags.push('zmieniona');
-    if (!Kol.hasChords(s.song)) tags.push('bez chwytów');
+    if (s.song.link && !Kol.hasText(s.song)) tags.push('strona www'); else if (!Kol.hasChords(s.song)) tags.push('bez chwytów');
     if (s.notes || s.song.abc) tags.push('nuty');
     let sub = [s.song.subtitle, SOURCE_NAMES[s.src]].filter(Boolean).join(' · ');
     if (listFilter === 'recent') { const r = recent.find(x => x.id === s.id); if (r) sub = whenText(r.at) + (sub ? ' · ' + sub : ''); }
@@ -360,7 +363,7 @@
     viewTimer = setInterval(() => {
       if (view.name !== 'song' || view.id !== id) { clearInterval(viewTimer); return; }
       if (document.visibilityState !== 'visible') return; // liczymy tylko czas, gdy pieśń jest na ekranie
-      if (++viewSeconds >= RECENT_SECONDS && !viewCounted) { viewCounted = true; addRecent(id); clearInterval(viewTimer); }
+      if (++viewSeconds >= RECENT_SECONDS && !viewCounted) { viewCounted = true; addRecent(id); record('songs', id.startsWith('u/') ? 'u' : id); clearInterval(viewTimer); }
     }, 1000);
   }
   function addRecent(id) {
@@ -460,13 +463,12 @@
     return `<div class="notes" id="notes" style="--nz:${settings.notesZoom}%"><div class="nwrap">${imgs}</div>
       ${n.t && Kol.normalize(n.t) !== Kol.normalize(s.song.title) ? '<div class="nsrc">Nuty: „' + esc(n.t) + '”</div>' : ''}${swap}</div>`;
   }
-  const noteHeaders = url => (/\/notes\/neo\//.test(url) ? codeHeaders('neo') : {});
   async function noteObjectUrl(url, cacheOnly) {
     let c = null; try { c = await caches.open(NOTES_CACHE); } catch (e) { /* bez pamięci podręcznej */ }
     let r = c && await c.match(url);
     if (!r) {
       if (cacheOnly) return null;
-      r = await fetch(url, { cache: 'no-store', headers: noteHeaders(url) });
+      r = await fetch(url, { cache: 'no-store', headers: authHeaders() });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       try { if (c) await c.put(url, r.clone()); } catch (e) { /* brak miejsca – pokaż bez zapisu */ }
     }
@@ -506,9 +508,18 @@
     toast(f ? `Pobrano nuty, ale ${f} stron się nie udało – sprawdź internet` : 'Nuty pobrane – działają bez internetu');
   }
 
+  // Pozycja bez tekstu: tytuł i odsyłacz do strony, na której są tekst i chwyty
+  function linkView(s) {
+    let host = ''; try { host = new URL(s.song.link).hostname; } catch (e) { /* zły adres */ }
+    return `<div class="top"><button class="ib" data-back aria-label="Wstecz">${icon('back')}</button><h1>${esc(s.song.title)}<small>${esc(s.song.subtitle || '')}</small></h1>
+      <button class="ib star${favs.has(s.id) ? ' on' : ''}" data-fav="${esc(s.id)}" aria-label="Ulubione">${icon('star', favs.has(s.id) ? '' : 'fill="none" stroke="currentColor" stroke-width="1.6"')}</button></div>
+      <main><div class="wrap linkview"><p>Tekst i chwyty tej piosenki są na stronie ${esc(host)}.</p><button class="btn" id="l-open">Otwórz ${esc(host)}</button>
+      <p class="d">Masz własny tekst z chwytami? Dodaj go, a piosenka otworzy się tutaj, także bez internetu.</p><button class="btn sec2" id="l-add">Dodaj własny tekst</button></div></main>`;
+  }
   function renderSongView() {
     const s = byId[view.id];
     if (!s) return '<div class="empty">Nie ma takiej pieśni.</div>';
+    if (s.song.link && !Kol.hasText(s.song)) return linkView(s);
     const p = prefs(s.id);
     const mode = p.c || settings.chords;
     const vOn = variantOn(s);
@@ -703,7 +714,7 @@
     queue: [], allow: true, current: null, retry: 0, timer: null, lan: null,
     pending() { return this.active ? this.queue.length : 0; },
     start(mode) {
-      this.stop(true);
+      this.stop(true); record('feat', 'sesja');
       this.mode = mode; this.active = true; this.queue = store.get('queue', []); this.guests = {}; this.guestCount = 0;
       if (mode === 'lan') {
         const r = native.json('startLan');
@@ -959,113 +970,201 @@
 
   // ---------- Aktualizacja samych pieśni ----------
   function bookInfoText(id) {
-    if (!unlocked(id)) return 'zamknięty, potrzebny kod';
+    if (!allowed(id)) return 'niedostępny na tym urządzeniu';
     const b = bookBase(id);
     const d = b.version ? new Date(b.version * 1000).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }) : '';
     return b.songs.length ? `${b.songs.length} pieśni${d ? ' · ' + d : ''}` : b.version ? 'jeszcze pusty' : 'jeszcze niepobrany';
   }
-  async function fetchBook(id) {
-    const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 20000);
+  async function request(path, opt, ms) {
+    const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), ms || 20000);
     try {
-      const r = await fetch(`${serverBase()}/songs/${channel()}/${id}.json?t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal, headers: codeHeaders(id) });
-      if (bookInfo(id).locked && r.status === 403) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || 'Kod jest nieważny'), { revoked: !!j.revoked }); }
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const data = await r.json();
-      if (!data || !Array.isArray(data.songs) || (data.format || 1) > SONGS_FORMAT) throw new Error('ten śpiewnik wymaga nowszej wersji aplikacji');
-      return data;
+      const r = await fetch(serverBase() + path, Object.assign({ cache: 'no-store', signal: ctrl.signal }, opt));
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, unknown: !!j.unknown });
+      return j;
     } finally { clearTimeout(to); }
   }
-  function saveBook(id, data) { remote[id] = { version: data.version, songs: data.songs }; store.set('book.' + id, remote[id]); }
-  /** Zamyka śpiewnik na tym urządzeniu: usuwa kod, pobrane pieśni i zapisane nuty. */
-  async function lockBook(id) {
-    delete codes[id]; store.set('codes', codes);
-    remote[id] = null; store.del('book.' + id);
-    settings.books = settings.books.filter(b => b !== id); saveSettings();
-    if (view.name === 'song' && byId[view.id] && !openSongText(byId[view.id])) { stopAutoscroll(); stack.length = 0; view = { name: 'list' }; }
-    loadSongs();
-    if (!bookOn(book)) setBook((booksNow()[0] || BOOKS[0]).id);
-    if (Session.current && !byId[Session.current.id]) Session.current = null;
-    Session.queue = Session.queue.filter(q => byId[q.id]);
-    Session.sendCatalog(); Session.sendState();
-    try { const c = await caches.open(NOTES_CACHE); for (const k of await c.keys()) if (/\/notes\/neo\//.test(k.url)) await c.delete(k); } catch (e) { /* brak pamięci podręcznej */ }
+  const post = (path, body) => request(path, { method: 'POST', headers: { 'content-type': 'application/json', ...authHeaders() }, body: JSON.stringify(body) });
+  const problem = e => (e.name === 'AbortError' ? 'serwer nie odpowiada' : e instanceof TypeError ? 'brak internetu' : e.message);
+
+  // ---------- Statystyki (tylko za zgodą) ----------
+  let usage = store.get('usage', {}); // dzień -> { open, min, songs, feat }
+  let usageTimer = null;
+  function record(kind, key, n) {
+    if (consent !== true) return;
+    const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const t = usage[day] ||= { open: 0, min: 0, songs: {}, feat: {} };
+    if (key) t[kind][key] = (t[kind][key] || 0) + 1; else t[kind] += n || 1;
+    clearTimeout(usageTimer); usageTimer = setTimeout(() => store.set('usage', usage), 1000);
   }
-  let songsChecking = false;
-  async function checkSongs(manual) {
-    if (songsChecking) return;
-    songsChecking = true;
-    const ids = BOOKS.filter(b => unlocked(b.id)).map(b => b.id);
-    let changed = 0, failed = '', closed = '';
+  function hardware() {
+    const n = native.json('deviceInfo'); if (n) return n;
+    const ua = navigator.userAgent, small = Math.min(screen.width, screen.height);
+    const system = isIOS ? (small >= 700 ? 'iPadOS' : 'iOS') : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'inny';
+    const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'inna';
+    const kind = navigator.maxTouchPoints > 0 && /iOS|iPadOS|Android/.test(system) ? (small >= 600 ? 'tablet' : 'phone') : 'desktop';
+    return { model: isIOS ? (small >= 700 ? 'iPad' : 'iPhone') : (/Android[^;]*;\s*([^;)]+)/.exec(ua) || [])[1] || system, system, browser, kind };
+  }
+
+  // ---------- Zgłoszenie do serwera ----------
+  let syncing = null, syncError = '', lastSync = 0;
+  const appVersion = () => (native.json('appInfo') || {}).version || WEB_VERSION || 'web';
+  function setPerm(j) {
+    const before = JSON.stringify(perm);
+    perm = { state: j.state, books: j.books || {} }; store.set('perm', perm);
+    if (perm.state === 'wipe') { wipe(); return true; }
+    if (JSON.stringify(perm) === before) return false;
+    for (const b of BOOKS) if (!allowed(b.id)) { remote[b.id] = null; store.del('book.' + b.id); dropNotes(); } // bez zgody pieśni znikają z urządzenia
+    loadSongs();
+    if (view.name === 'song' && !byId[view.id]) { stopAutoscroll(); stack.length = 0; view = { name: 'list' }; }
+    if (perm.state !== 'ok' && Session.active) Session.stop(true);
+    if (Session.current && !byId[Session.current.id]) Session.current = null;
+    Session.queue = Session.queue.filter(q => byId[q.id]); Session.sendCatalog(); Session.sendState();
+    return true;
+  }
+  async function dropNotes() {
+    try { const c = await caches.open(NOTES_CACHE); for (const k of await c.keys()) if (!linkSongs.some(s => k.url.includes('/notes/' + s.id + '/'))) await c.delete(k); } catch (e) { /* brak pamięci podręcznej */ }
+  }
+  /** Administrator wyłączył aplikację: usuń z niej wszystko oprócz identyfikatora i zaproponuj odinstalowanie. */
+  function wipe() {
+    if (store.get('wiped', false)) return;
+    Session.stop(true);
+    const keep = dev;
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith('kol.')) localStorage.removeItem(k); } catch (e) { /* */ }
+    dev = keep; store.set('dev', dev); store.set('perm', perm); store.set('wiped', true); store.set('consent', false);
+    consent = false; userSongs = {}; favs = new Set(); recent = []; printList = []; songPrefs = {}; usage = {};
+    for (const b of BOOKS) remote[b.id] = null;
+    caches?.keys?.().then(ks => ks.forEach(k => { if (k.startsWith('koledujmy-nuty')) caches.delete(k); })).catch(() => {});
+    stack.length = 0; view = { name: 'list' }; loadSongs();
+    if (native.has) setTimeout(() => native.call('requestUninstall'), 1200);
+  }
+  function syncDevice(manual) { return syncing ||= doSync(manual).finally(() => { syncing = null; }); }
+  async function doSync(manual) {
+    let changed = false; syncError = '';
     try {
-      const res = await Promise.allSettled(ids.map(fetchBook));
-      for (let i = 0; i < ids.length; i++) {
-        const id = ids[i], r = res[i];
-        if (r.status === 'fulfilled') { if (r.value.version > bookBase(id).version) { saveBook(id, r.value); changed++; } }
-        else if (r.reason.revoked) { await lockBook(id); closed = bookInfo(id).name; }
-        else failed = r.reason.name === 'AbortError' ? 'brak odpowiedzi' : r.reason.message;
+      const info = { version: appVersion(), platform: native.has ? 'android' : 'web' };
+      if (!dev) {
+        const j = await post('/api/device/register', info);
+        dev = { id: j.id, key: j.key }; store.set('dev', dev); changed = setPerm(j) || true;
       }
+      const sent = consent === true ? JSON.parse(JSON.stringify(usage)) : null, had = sent && Object.keys(sent).length;
+      if (had && !store.get('batch', '')) store.set('batch', randomId(12));
+      const j = await post('/api/device/sync', { ...info, consent, ...(consent === true ? { hw: hardware(), days: had ? sent : {}, batch: had ? store.get('batch', '') : '' } : {}) });
+      lastSync = Date.now();
+      if (had) { // odejmij to, co wysłane; w międzyczasie mogło coś dojść
+        for (const [day, x] of Object.entries(sent)) {
+          const t = usage[day]; if (!t) continue;
+          t.open -= x.open; t.min -= x.min;
+          for (const k of ['songs', 'feat']) for (const [id, n] of Object.entries(x[k])) if ((t[k][id] -= n) <= 0) delete t[k][id];
+          if (t.open <= 0 && t.min <= 0 && !Object.keys(t.songs).length && !Object.keys(t.feat).length) delete usage[day];
+        }
+        store.set('usage', usage); store.del('batch');
+      }
+      if (perm && perm.state === 'wipe' && j.state !== 'wipe') store.del('wiped');
+      changed = setPerm(j) || changed;
+    } catch (e) {
+      if (e.unknown && dev) { dev = null; store.del('dev'); syncing = null; return doSync(manual); } // serwer nie zna urządzenia: zgłoś się od nowa
+      syncError = problem(e);
+    }
+    if (perm && perm.state === 'ok' && BOOKS.some(b => allowed(b.id) && !bookBase(b.id).version)) await checkSongs(false);
+    if (changed || gate() || $('#gate')) keepScroll(render);
+    return !syncError;
+  }
+
+  // ---------- Ekrany, które muszą być przed śpiewnikiem ----------
+  function gate() {
+    if (!dev || !perm) return 'start';
+    if (perm.state !== 'ok') return perm.state;
+    if (consent === null) return 'consent';
+    return '';
+  }
+  const STATS_TEXT = `<ul class="plain"><li>ile razy i jak długo używasz aplikacji, które pieśni i funkcje otwierasz</li><li>model urządzenia, system i wersja aplikacji</li><li>kraj, a jeśli da się ustalić, miasto: tylko na podstawie połączenia z internetem, bez dostępu do lokalizacji telefonu</li></ul>`;
+  const idHtml = () => (dev ? `<div class="devid"><div><small>Identyfikator urządzenia</small><b>${dev.id.slice(0, 4)}-${dev.id.slice(4)}</b></div><button class="btn sm sec2" data-shareid>${icon('share', 'width="16" height="16"')} Udostępnij</button></div>` : '');
+  function shareId() {
+    const text = `Śpiewajmy, identyfikator mojego urządzenia: ${dev.id.slice(0, 4)}-${dev.id.slice(4)}`;
+    if (native.has) native.call('shareText', text);
+    else if (navigator.share) navigator.share({ text }).catch(() => {});
+    else copyText(text);
+  }
+  function renderGate(g) {
+    const T = {
+      start: ['Witaj w Śpiewajmy', syncError ? `<p>Przy pierwszym uruchomieniu potrzebny jest internet: aplikacja zgłasza się do serwera po śpiewniki. Teraz to się nie udało (${esc(syncError)}).</p>` : '<p>Łączę się z serwerem i przygotowuję śpiewniki…</p>'],
+      wait: ['Czekamy na zgodę', '<p>To urządzenie jest zgłoszone. Śpiewniki pojawią się, gdy administrator je zatwierdzi. Możesz wysłać mu identyfikator.</p>'],
+      off: ['Dostęp jest wyłączony', '<p>Administrator wyłączył śpiewniki na tym urządzeniu. Jeśli to pomyłka, wyślij mu identyfikator.</p>'],
+      wipe: ['Aplikacja została wyłączona', `<p>Administrator zakończył jej działanie na tym urządzeniu. Pieśni i ustawienia zostały usunięte.</p>${native.has ? '<div class="btns"><button class="btn" id="g-uninstall">Odinstaluj aplikację</button></div>' : '<p>Możesz usunąć ikonę z ekranu początkowego.</p>'}`],
+      consent: ['Czy możemy zbierać statystyki?', `<p>Pomogą rozwijać śpiewnik. Zobaczy je tylko administrator, przy identyfikatorze tego urządzenia:</p>${STATS_TEXT}<p>Bez zgody aplikacja działa tak samo. Decyzję zmienisz w Ustawieniach; po wycofaniu zgody zebrane dane znikają z serwera.</p>
+        <div class="btns two"><button class="btn sec2" data-consent="0">Nie zgadzam się</button><button class="btn sec2" data-consent="1">Zgadzam się</button></div>`],
+    }[g];
+    return `<main id="gate"><div class="wrap gate"><p class="brand big">Śpiewajmy</p><h1>${T[0]}</h1>${T[1]}
+      ${g === 'consent' || (g === 'start' && !syncError) ? '' : `<div class="btns"><button class="btn${g === 'start' ? '' : ' sec2'}" id="g-retry">Sprawdź ponownie</button></div>`}${g === 'start' ? '' : idHtml()}</div></main>`;
+  }
+  function setConsent(on) { consent = on; store.set('consent', on); if (!on) { usage = {}; store.del('usage'); store.del('batch'); } else record('open'); syncDevice(); }
+  function bindGate() {
+    $('#g-retry')?.addEventListener('click', async e => { e.currentTarget.disabled = true; const ok = await syncDevice(true); keepScroll(render); if (!ok) toast('Nie udało się: ' + syncError); });
+    $('#g-uninstall')?.addEventListener('click', () => native.call('requestUninstall'));
+    $$('[data-consent]').forEach(b => b.onclick = () => { setConsent(b.dataset.consent === '1'); render(); window.scrollTo(0, 0); afterGate(); });
+    $$('[data-shareid]').forEach(b => b.onclick = shareId);
+  }
+
+  async function fetchBook(id, ms) {
+    const data = await request(`/songs/${channel()}/${id}.json?t=${Date.now()}`, { headers: authHeaders() }, ms);
+    if (!data || !Array.isArray(data.songs) || (data.format || 1) > SONGS_FORMAT) throw new Error('ten śpiewnik wymaga nowszej wersji aplikacji');
+    return data;
+  }
+  function saveBook(id, data) { remote[id] = { version: data.version, songs: data.songs }; store.set('book.' + id, remote[id]); }
+  let songsChecking = false;
+  // Pobieramy też dozwolone, ale wyłączone śpiewniki, żeby odsyłacz z Brewiarza+ działał bez internetu
+  async function checkSongs(manual) {
+    if (songsChecking || !dev) return;
+    songsChecking = true;
+    const ids = BOOKS.filter(b => allowed(b.id)).map(b => b.id);
+    let changed = 0, failed = '';
+    try {
+      const first = !ids.some(id => bookBase(id).version);
+      const res = await Promise.allSettled(ids.map(id => fetchBook(id)));
+      res.forEach((r, i) => {
+        if (r.status === 'fulfilled') { if (r.value.version > bookBase(ids[i]).version) { saveBook(ids[i], r.value); changed++; } }
+        else failed = problem(r.reason);
+      });
       if (!failed) store.set('lastSongsCheck', Date.now());
-      if (changed) { loadSongs(); Session.sendCatalog(); }
-      if ((changed || closed) && ['list', 'settings'].includes(view.name)) keepScroll(render); else if (closed) render();
-      if (closed) toast(`Kod śpiewnika „${closed}” został unieważniony`);
-      else if (failed) { if (manual) toast('Nie udało się pobrać pieśni: ' + failed); }
-      else if (changed) toast('Zaktualizowano pieśni');
+      if (changed) { loadSongs(); Session.sendCatalog(); if (['list', 'settings'].includes(view.name)) keepScroll(render); }
+      if (failed) { if (manual || first) toast('Nie udało się pobrać pieśni: ' + failed); }
+      else if (changed && !first) toast('Zaktualizowano pieśni');
       else if (manual) toast('Masz najnowsze pieśni');
     } finally { songsChecking = false; }
-  }
-  /** Otwiera zamknięty śpiewnik kodem: zapisuje kod dopiero, gdy serwer go przyjmie. */
-  async function unlockBook(id, code) {
-    const prev = codes[id];
-    codes[id] = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    try {
-      const data = await fetchBook(id);
-      store.set('codes', codes); saveBook(id, data);
-      if (!settings.books.includes(id)) settings.books = [...settings.books, id];
-      saveSettings(); loadSongs(); setBook(id); Session.sendCatalog();
-      return '';
-    } catch (e) {
-      if (prev) codes[id] = prev; else delete codes[id];
-      return e.name === 'AbortError' || e.message === 'Failed to fetch' ? 'Brak połączenia z serwerem. Spróbuj, gdy będzie internet.' : e.message;
-    }
-  }
-  function codeSheet(id, then) {
-    sheet(`<h2>${esc(bookInfo(id).full)}</h2><p>Ten śpiewnik włącza się kodem. Kod daje osoba, która prowadzi śpiewnik.</p>
-      <input id="c-code" type="text" class="inp code" placeholder="XXXXX-XXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" aria-label="Kod śpiewnika">
-      <div class="err" id="c-err" role="alert"></div>
-      <div class="btns"><button class="btn" id="c-ok">Włącz śpiewnik</button><button class="btn sec2" id="c-cancel">Anuluj</button></div>`, el => {
-      const inp = el.querySelector('#c-code'), ok = el.querySelector('#c-ok'), err = el.querySelector('#c-err');
-      const run = async () => {
-        if (inp.value.replace(/[^a-z0-9]/gi, '').length < 6) { err.textContent = 'Wpisz cały kod.'; return; }
-        ok.disabled = true; err.textContent = ''; ok.textContent = 'Sprawdzam…';
-        const problem = await unlockBook(id, inp.value);
-        if (problem) { ok.disabled = false; ok.textContent = 'Włącz śpiewnik'; err.textContent = problem; return; }
-        closeSheet(); toast('Śpiewnik włączony');
-        if (then) then(); else { stack.length = 0; view = { name: 'list' }; render(); window.scrollTo(0, 0); }
-      };
-      ok.onclick = run; inp.onkeydown = e => { if (e.key === 'Enter') run(); };
-      el.querySelector('#c-cancel').onclick = closeSheet;
-      inp.focus();
-    });
   }
 
   // ---------- Odsyłacze z innych aplikacji (np. Brewiarz+) ----------
   // spiewajmy://otworz?ref=Ps%2023 · ?nr=117 · ?piesn=neo/117-oto-pan-jest-mym-pasterzem
   // W przeglądarce te same parametry po #: https://…/app/#ref=Ps%2023
-  function openLink(link) {
+  // Wyłączony śpiewnik otwiera się wyjątkowo, jeśli urządzenie ma na niego zgodę; zakładka się nie włącza.
+  let waitingLink = '';
+  async function openLink(link) {
     const m = /[?#](.*)$/.exec(String(link || '')); if (!m) return false;
     const q = new URLSearchParams(m[1]);
     const id = (q.get('piesn') || '').trim(), nr = parseInt(q.get('nr'), 10) || 0, ref = (q.get('ref') || '').trim().slice(0, 60);
     if (!id && !nr && !ref) return false;
-    closeSheet();
-    const hits = id ? songs.filter(s => s.id === id) : nr ? songs.filter(s => s.src === 'neo' && s.song.number === nr) : songs.filter(s => Kol.matchesRef(s.song.ref, ref));
-    if ((!hits.length || (ref && !bookOn('neo'))) && !unlocked('neo')) { stack.length = 0; view = { name: 'list' }; render(); codeSheet('neo', () => openLink(link)); return true; }
-    if (!hits.length && !settings.books.includes('neo')) { settings.books = [...settings.books, 'neo']; saveSettings(); loadSongs(); return openLink(link); }
-    stopAutoscroll(); stack.length = 0; view = { name: 'list' }; listQuery = ''; listRef = '';
+    if (gate()) { waitingLink = link; return true; } // najpierw zgłoszenie do serwera i pytanie o statystyki
+    const need = id ? { neo: 'neo', ogn: 'ognisko' }[id.split('/')[0]] || 'koledy' : 'neo';
+    closeSheet(); stopAutoscroll();
+    if (!bookOn(need) && !byId[id]) {
+      if (!allowed(need)) { stack.length = 0; view = { name: 'list' }; render(); toast(`Śpiewnik „${bookInfo(need).name}” jest niedostępny na tym urządzeniu`); return true; }
+      if (!bookBase(need).version) {
+        toast('Pobieram śpiewnik…');
+        try { saveBook(need, await fetchBook(need)); } catch (e) { toast('Nie udało się pobrać śpiewnika: ' + problem(e)); return true; }
+      }
+      linkBooks.add(need); loadSongs();
+    }
+    const hits = id ? linkSongs.filter(s => s.id === id) : nr ? linkSongs.filter(s => s.id.startsWith('neo/') && s.song.number === nr) : linkSongs.filter(s => Kol.matchesRef(s.song.ref, ref));
+    stack.length = 0; view = { name: 'list' }; listQuery = ''; listRef = '';
+    record('feat', 'odsylacz');
     if (hits.length === 1) { render(); openSong(hits[0].id); }
     else { listRef = hits.length ? ref : ''; render(); window.scrollTo(0, 0); if (!hits.length) toast('Nie ma śpiewu do: ' + (ref || nr || id)); }
     return true;
   }
   nativeHandlers.link = l => openLink(typeof l === 'string' ? l : l && l.url);
-  window.addEventListener('hashchange', () => { if (openLink(location.hash)) history.replaceState(null, '', location.pathname); });
+  window.addEventListener('hashchange', () => { const h = location.hash; if (/^#(ref|nr|piesn)=/.test(h)) { history.replaceState(null, '', location.pathname); openLink(h); } });
+  function afterGate() { if (!gate() && waitingLink) { const l = waitingLink; waitingLink = ''; openLink(l); } }
 
   // ---------- Ustawienia ----------
   let updateInfo = null; let updateState = '';
@@ -1097,9 +1196,12 @@
         <div class="setrow"><div>Kanał<div class="d">testowe = każda zmiana, stabilne = wydania</div></div>${seg('channel', [['stable', 'Stabilne'], ['test', 'Testowe']])}</div>
         <div id="upd">${updateHtml()}</div></div>` : ''}
       <div class="card" id="books"><h2>Śpiewniki</h2>
-        ${BOOKS.map(b => `<div class="setrow"><div>${esc(b.full)}<div class="d">${bookInfoText(b.id)}</div></div>${unlocked(b.id) ? `<button class="switch${settings.books.includes(b.id) ? ' on' : ''}" data-bookon="${b.id}" aria-label="${esc(b.full)}"></button>` : `<button class="btn sm" data-code="${b.id}">Wpisz kod</button>`}</div>`).join('')}
+        ${BOOKS.map(b => `<div class="setrow"><div>${esc(b.full)}<div class="d">${bookInfoText(b.id)}</div></div>${allowed(b.id) ? `<button class="switch${settings.books.includes(b.id) ? ' on' : ''}" data-bookon="${b.id}" aria-label="${esc(b.full)}"></button>` : ''}</div>`).join('')}
         <div class="setrow"><div>Aktualizuj pieśni automatycznie<div class="d">nowe i poprawione pieśni bez instalowania nowej wersji aplikacji</div></div>${sw('autoSongs')}</div>
-        <div class="btns"><button class="btn sec2 sm" id="s-songs">Sprawdź nowe pieśni</button>${BOOKS.filter(b => b.locked && codes[b.id]).map(b => `<button class="btn sec2 sm" data-lock="${b.id}">Usuń „${b.name}” z urządzenia</button>`).join('')}</div></div>
+        <div class="btns"><button class="btn sec2 sm" id="s-songs">Sprawdź nowe pieśni</button></div></div>
+      <div class="card"><h2>To urządzenie</h2>${idHtml()}<p class="d">Po identyfikatorze administrator rozpozna Twoje urządzenie i może zmienić dostęp do śpiewników.</p>
+        <div class="setrow"><div>Statystyki używania<div class="d">wyłączenie usuwa zebrane dane z serwera</div></div><button class="switch${consent === true ? ' on' : ''}" id="s-consent" aria-label="Statystyki używania"></button></div>
+        <details><summary>Co zbieramy</summary>${STATS_TEXT}</details></div>
       </div></main>`;
   }
   function updateHtml() {
@@ -1149,6 +1251,7 @@
 
   // ---------- Obsługa zdarzeń ----------
   function bind() {
+    $$('[data-shareid]').forEach(b => b.onclick = shareId);
     $$('[data-back]').forEach(b => b.onclick = () => { if (!back()) native.call('exitApp'); });
     $$('[data-go]').forEach(b => b.onclick = () => { view.scroll = window.scrollY; go(b.dataset.go); });
     $$('[data-open]').forEach(b => b.onclick = () => openSong(b.dataset.open));
@@ -1172,7 +1275,7 @@
     if (view.name === 'add') bindAdd();
     if (view.name === 'settings') bindSettings();
     if (view.name === 'print') bindPrint();
-    if (view.name === 'tuner') KolTuner.mount($('#tuner'), {
+    if (view.name === 'tuner') { record('feat', 'stroik'); } if (view.name === 'tuner') KolTuner.mount($('#tuner'), {
       notation: settings.notation, load: () => store.get('tuner', null), save: v => store.set('tuner', v),
       openSettings: native.has ? () => native.call('openAppSettings') : null,
     });
@@ -1194,7 +1297,9 @@
   }
   function bindSong() {
     const id = view.id;
+    if ($('#l-open')) { $('#l-open').onclick = () => openUrl(byId[id].song.link); $('#l-add').onclick = () => go('add', { editId: id }); return; }
     const setTranspose = t => {
+      record('feat', 'transpozycja');
       setPref(id, 't', t);
       if (Session.active && Session.current && Session.current.id === id) { Session.current.t = t; Session.sendState(); }
       keepScroll(render);
@@ -1229,10 +1334,10 @@
       }
       changeFontSize(d);
     });
-    $('#pnotes')?.addEventListener('click', () => { const s = byId[id]; const on = !notesOn(s); setPref(id, 'n', on === !!settings.notesMode ? null : on); render(); window.scrollTo(0, 0); });
+    $('#pnotes')?.addEventListener('click', () => { const s = byId[id]; const on = !notesOn(s); if (on) record('feat', 'nuty'); setPref(id, 'n', on === !!settings.notesMode ? null : on); render(); window.scrollTo(0, 0); });
     if ($('#abcout')) renderAbc(byId[id]); else if ($('#notes')) loadNotes(byId[id]);
     $('#nswap')?.addEventListener('click', () => { scanOf = scanOf === id ? null : id; render(); });
-    $('#auto').onclick = () => { if (auto.on) { stopAutoscroll(); updateAutoBtn(); } else startAutoscroll(); };
+    $('#auto').onclick = () => { if (auto.on) { stopAutoscroll(); updateAutoBtn(); } else { record('feat', 'przewijanie'); startAutoscroll(); } };
     $('#songmenu').onclick = songMenu;
     $('#cast')?.addEventListener('click', () => { Session.show(id, prefs(id).t); $('#cast').classList.add('on'); toast('Goście widzą tę pieśń'); });
     $$('[data-diag]').forEach(b => b.onclick = () => showDiagrams(b.dataset.diag));
@@ -1375,8 +1480,7 @@
     $$('[data-toggle]').forEach(b => b.onclick = () => { settings[b.dataset.toggle] = !settings[b.dataset.toggle]; saveSettings(); b.classList.toggle('on', settings[b.dataset.toggle]); });
     $$('[data-fsset]').forEach(b => b.onclick = () => { settings.fontSize = Math.max(12, Math.min(40, settings.fontSize + parseInt(b.dataset.fsset, 10))); saveSettings(); applyTheme(); keepScroll(render); });
     $('#s-songs')?.addEventListener('click', () => checkSongs(true));
-    $$('[data-code]').forEach(b => b.onclick = () => codeSheet(b.dataset.code));
-    $$('[data-lock]').forEach(b => b.onclick = () => confirmSheet(`Usunąć śpiewnik „${bookInfo(b.dataset.lock).name}” z tego urządzenia? Żeby go przywrócić, wpiszesz kod jeszcze raz.`, async () => { await lockBook(b.dataset.lock); keepScroll(render); }));
+    $('#s-consent')?.addEventListener('click', () => { setConsent(consent !== true); keepScroll(render); toast(consent ? 'Statystyki włączone' : 'Statystyki wyłączone, dane zostaną usunięte'); });
     $$('[data-bookon]').forEach(b => b.onclick = () => {
       const id = b.dataset.bookon, on = settings.books.includes(id);
       if (on && booksNow().length < 2) { toast('Zostaw co najmniej jeden śpiewnik'); return; }
@@ -1450,7 +1554,7 @@
   }
   function makePrint() {
     if (!window.KolPrint || !printList.length) return;
-    toast('Przygotowuję strony…');
+    record('feat', 'druk'); toast('Przygotowuję strony…');
     setTimeout(() => {
       const o = printOpts;
       const items = printList.map(id => {
@@ -1500,12 +1604,20 @@
   // ---------- Start ----------
   render();
   const firstLink = native.has ? native.call('takeLink') : location.hash;
-  if (firstLink && openLink(firstLink) && !native.has) history.replaceState(null, '', location.pathname);
-  // Zamknięty śpiewnik sprawdzamy przy każdym uruchomieniu: unieważniony kod ma przestać działać od razu, gdy jest internet
-  if (BOOKS.some(b => b.locked && codes[b.id]) || settings.autoSongs && Date.now() - store.get('lastSongsCheck', 0) > 3 * 3600 * 1000) setTimeout(() => checkSongs(false), 2500);
+  if (firstLink) { if (!native.has && /^#(ref|nr|piesn)=/.test(location.hash)) history.replaceState(null, '', location.pathname); openLink(firstLink); }
+  record('open');
+  // Zgody sprawdzamy przy każdym uruchomieniu i po powrocie do aplikacji, żeby zmiana administratora zadziałała od razu, gdy jest internet
+  syncDevice().then(() => { afterGate(); if (!gate() && settings.autoSongs && Date.now() - store.get('lastSongsCheck', 0) > 3 * 3600 * 1000) checkSongs(false); });
+  let left = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') { left = Date.now(); store.set('usage', usage); return; }
+    if (left && Date.now() - left > 30 * 60000) record('open');
+    if (Date.now() - lastSync > 10 * 60000) syncDevice().then(afterGate);
+  });
+  setInterval(() => { if (document.visibilityState === 'visible') { record('min', '', 1); if (Date.now() - lastSync > 30 * 60000) syncDevice(); } }, 60000);
   if (native.has) {
     const last = store.get('lastUpdateCheck', 0);
     if (Date.now() - last > 6 * 3600 * 1000) setTimeout(() => checkUpdate(true), 1500);
   }
-  window.KolApp = { Session, go, settings, songs: () => songs, openLink, checkSongs }; // do testów
+  window.KolApp = { Session, go, settings, songs: () => songs, openLink, checkSongs, syncDevice }; // do testów
 })();

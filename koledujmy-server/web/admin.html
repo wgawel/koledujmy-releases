@@ -28,10 +28,25 @@
   .note { background: var(--chip); border-radius: 10px; padding: 8px 10px; margin: 0 0 10px; white-space: pre-wrap; }
   input[type=text], input[type=password] { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); box-sizing: border-box; }
   .err { color: #c0392b; min-height: 1.2em; }
-  .code { font: 600 19px/1.3 ui-monospace, monospace; letter-spacing: .06em; }
-  .coderow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 4px; border-bottom: 1px solid var(--line); }
-  .coderow > div:first-child { flex: 1 1 220px; min-width: 0; }
-  .coderow.off .code { text-decoration: line-through; color: var(--fg2); }
+  .nav { display: flex; gap: 4px; margin: 12px 0; background: var(--chip); border-radius: 14px; padding: 3px; }
+  .nav a { flex: 1; text-align: center; padding: 10px 6px; border-radius: 11px; color: var(--fg2); text-decoration: none; font-weight: 600; }
+  .nav a.on { background: var(--card); color: var(--acc); }
+  .code { font: 600 17px/1.3 ui-monospace, monospace; letter-spacing: .05em; }
+  .dev { padding: 14px 0; border-bottom: 1px solid var(--line); } .dev:last-child { border-bottom: 0; }
+  .dev .h { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; } .dev .h b { font-size: 17px; }
+  .dev .chips { flex-wrap: wrap; padding: 10px 0 0; } .chip:disabled { opacity: .5; }
+  .state { font-size: 13px; font-weight: 600; } .state.bad { color: #c0392b; } :root[data-theme=dark] .state.bad { color: #ff9b90; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; } .tile b { display: block; font-size: 28px; line-height: 1.2; } .tile span { color: var(--fg2); font-size: 14px; }
+  .plot { position: relative; height: 170px; margin: 14px 0 4px 34px; border-bottom: 1px solid var(--fg2); display: flex; align-items: flex-end; }
+  .plot .gl { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); } .plot .gl span { position: absolute; right: 100%; margin-right: 8px; transform: translateY(-50%); font-size: 12px; color: var(--fg2); }
+  .plot .c { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; position: relative; outline-offset: -2px; } .plot .c:hover, .plot .c:focus { background: var(--chip); }
+  .plot .c i { display: block; width: calc(100% - 2px); max-width: 22px; background: var(--acc); border-radius: 4px 4px 0 0; }
+  .xax { display: flex; justify-content: space-between; margin-left: 34px; font-size: 12px; color: var(--fg2); }
+  .tip { min-height: 1.5em; margin: 8px 0 0 34px; font-size: 14px; }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 7px 0; font-size: 15px; } .bar .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bar .v { font-variant-numeric: tabular-nums; }
+  .bar i { grid-column: 1 / -1; height: 6px; border-radius: 0 4px 4px 0; background: var(--acc); min-width: 2px; }
+  table { border-collapse: collapse; font-size: 14px; width: 100%; } th, td { text-align: right; padding: 5px 6px; border-bottom: 1px solid var(--line); } th:first-child, td:first-child { text-align: left; }
   .preview { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; max-height: 60vh; overflow: auto; }
 </style>
 </head>
@@ -78,34 +93,85 @@
     $('#logout').style.display = '';
     const counts = s => items.filter(i => i.status === s).length;
     const shown = items.filter(i => i.status === tab);
-    app.innerHTML = `${info.github ? '' : '<div class="card"><b>Brak tokenu GitHub.</b> Propozycje możesz przeglądać, ale żeby je przyjmować, wpisz github_token w konfiguracji dodatku.</div>'}
-      <div class="tabs">${[['nowa', 'Nowe'], ['przyjęta', 'Przyjęte'], ['odrzucona', 'Odrzucone']].map(([k, n]) => `<button class="chip${tab === k ? ' on' : ''}" data-tab="${k}">${n} (${counts(k)})</button>`).join('')}<button class="chip" id="codes">Kody śpiewników</button></div>
+    app.innerHTML = nav('') + `${info.github ? '' : '<div class="card"><b>Brak tokenu GitHub.</b> Propozycje możesz przeglądać, ale żeby je przyjmować, wpisz github_token w konfiguracji dodatku.</div>'}
+      <div class="tabs">${[['nowa', 'Nowe'], ['przyjęta', 'Przyjęte'], ['odrzucona', 'Odrzucone']].map(([k, n]) => `<button class="chip${tab === k ? ' on' : ''}" data-tab="${k}">${n} (${counts(k)})</button>`).join('')}</div>
       <div class="card">${shown.length ? shown.map(i => `<div class="row" data-id="${i.id}"><span class="pill${i.status === 'nowa' ? ' new' : ''}">${i.kind === 'edit' ? 'poprawka' : 'nowa'}</span><div class="t">${esc(i.title)}<div class="s">${new Date(i.at).toLocaleString('pl-PL')}${i.author ? ' · ' + esc(i.author) : ''}${i.baseId ? ' · ' + esc(i.baseId) : ''}</div></div></div>`).join('') : '<p class="d">Brak.</p>'}</div>`;
-    $('#codes').onclick = () => { location.hash = 'kody'; };
     app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderList(); });
     app.querySelectorAll('[data-id]').forEach(r => r.onclick = () => { location.hash = r.dataset.id; });
   }
 
-  // Kody do zamkniętych śpiewników: nadawanie i unieważnianie
-  async function renderCodes(fresh) {
+  const nav = on => `<nav class="nav">${[['', 'Propozycje'], ['urzadzenia', 'Urządzenia'], ['statystyki', 'Statystyki']].map(([h, n]) => `<a href="#${h}"${h === on ? ' class="on" aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
+  const day = t => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
+  const when = t => (Date.now() - t < 86400000 ? new Date(t).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }) : day(t));
+  const fail = e => (e.status === 401 ? login(e.message) : (app.innerHTML = `<p class="err">${esc(e.message)}</p>`));
+
+  // Urządzenia: zgody na śpiewniki, blokada, wyłączenie aplikacji
+  const STATE = { ok: 'ma dostęp', wait: 'czeka na zgodę', off: 'zablokowane', wipe: 'aplikacja wyłączona' };
+  let devQuery = '';
+  async function renderDevices(fresh) {
     $('#logout').style.display = '';
-    let j; try { j = fresh || await api('/api/admin/codes'); } catch (e) { return e.status === 401 ? login(e.message) : (app.innerHTML = `<p class="err">${esc(e.message)}</p>`); }
-    const day = t => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
-    app.innerHTML = `<p><a href="#">← propozycje</a></p>
-      <div class="card"><h2>Nowy kod do śpiewów Drogi</h2><p class="d">Daj osobny kod każdej wspólnocie lub osobie. Unieważnienie jednego nie rusza pozostałych.</p>
-      <input type="text" id="label" maxlength="60" placeholder="Dla kogo, np. 3. wspólnota" aria-label="Dla kogo jest kod" style="width:min(100%,420px)">
-      <div class="btns"><button class="btn" id="mk">Utwórz kod</button></div><div class="err" id="err" role="alert"></div></div>
-      <div class="card"><h2>Kody (${j.codes.length})</h2>${j.codes.length ? j.codes.map(c => `<div class="coderow${c.revokedAt ? ' off' : ''}"><div><div class="code">${esc(c.code)}</div><div class="d">${esc(c.label || 'bez opisu')} · utworzony ${day(c.at)}${c.revokedAt ? ` · unieważniony ${day(c.revokedAt)}` : ''}</div><div class="d">Urządzenia: ${c.devices}${c.lastUsed ? ` · ostatnio ${day(c.lastUsed)}` : ''}</div></div>
-        ${c.revokedAt ? '' : `<button class="btn sm sec2" data-copy="${esc(c.code)}">Kopiuj</button>`}<button class="btn sm sec2" data-code="${esc(c.code)}" data-act="${c.revokedAt ? 'restore' : 'revoke'}">${c.revokedAt ? 'Przywróć' : 'Unieważnij'}</button></div>`).join('') : '<p class="d">Nie ma jeszcze żadnego kodu.</p>'}
-      <p class="d">Po unieważnieniu aplikacja usuwa śpiewnik przy najbliższym uruchomieniu z internetem. Telefon, który jest stale bez internetu, zachowa pobrane pieśni.</p></div>`;
-    const act = async payload => { try { renderCodes(await api('/api/admin/codes', payload)); } catch (e) { $('#err').textContent = e.message; } };
-    $('#mk').onclick = () => act({ action: 'create', book: 'neo', label: $('#label').value });
-    $('#label').onkeydown = e => { if (e.key === 'Enter') $('#mk').click(); };
-    app.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
-      if (b.dataset.act === 'revoke' && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Na pewno unieważnić?'; return; }
-      act({ action: b.dataset.act, code: b.dataset.code });
-    });
-    app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Skopiowano'; } catch (e) { b.textContent = 'Zaznacz kod i skopiuj'; } });
+    let j; try { j = fresh || await api('/api/admin/devices'); } catch (e) { return fail(e); }
+    const books = Object.entries(j.books), id4 = id => id.slice(0, 4) + '-' + id.slice(4);
+    const row = d => `<div class="dev" data-dev="${d.id}"><div class="h"><b>${esc(d.name || 'Bez nazwy')}</b><span class="code">${id4(d.id)}</span><span class="state${d.state === 'ok' ? '' : ' bad'}">${STATE[d.state]}</span></div>
+      <div class="d">${esc([d.hw ? d.hw.model : d.platform === 'android' ? 'aplikacja Android' : 'przeglądarka', d.hw && d.hw.system, d.version, d.place && [d.place.city, d.place.country].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>
+      <div class="d">zgłoszone ${day(d.at)} · ostatnio ${when(d.seen)} · statystyki: ${d.consent === true ? 'zgoda' : d.consent === false ? 'brak zgody' : 'jeszcze bez odpowiedzi'}</div>
+      <div class="chips">${books.map(([b, n]) => `<button class="chip${d.books[b] ? ' on' : ''}" data-book="${b}" aria-pressed="${!!d.books[b]}"${d.state === 'ok' ? '' : ' disabled'}>${esc(n)}</button>`).join('')}</div>
+      <div class="btns"><button class="btn sm sec2" data-name>Nazwij</button>${d.state === 'ok' ? '<button class="btn sm sec2" data-state="off">Zablokuj</button>' : `<button class="btn sm" data-state="ok">${d.state === 'wait' ? 'Zezwól' : 'Przywróć dostęp'}</button>`}${d.state === 'wipe' ? '<button class="btn sm sec2" data-del>Usuń z listy</button>' : '<button class="btn sm sec2" data-state="wipe">Wyłącz i odinstaluj</button>'}</div></div>`;
+    app.innerHTML = nav('urzadzenia') + `
+      <div class="card"><h2>Nowe urządzenia</h2><div class="setrow"><div>Zgoda od razu<div class="d">bez niej każde nowe urządzenie czeka na Twoje zatwierdzenie</div></div><button class="switch${j.rules.auto ? ' on' : ''}" id="auto" aria-label="Zgoda od razu"></button></div>
+        <p class="d">Śpiewniki dla nowych urządzeń:</p><div class="chips">${books.map(([b, n]) => `<button class="chip${j.rules.books[b] ? ' on' : ''}" data-rule="${b}" aria-pressed="${!!j.rules.books[b]}">${esc(n)}</button>`).join('')}</div></div>
+      <div class="err" id="err" role="alert"></div>
+      <div class="card"><h2>Urządzenia (${j.devices.length})</h2><input type="text" id="dq" placeholder="Szukaj: identyfikator, nazwa, model" aria-label="Szukaj urządzenia" value="${esc(devQuery)}" style="width:min(100%,420px)"><div id="devs"></div>
+      <details><summary>Co się dzieje po zmianie dostępu</summary><p class="d">Zmiana działa, gdy telefon następnym razem połączy się z internetem. Bez zgody na śpiewnik jego pieśni i nuty znikają z urządzenia. „Wyłącz i odinstaluj” usuwa z aplikacji pieśni, własne teksty i ustawienia, blokuje ją i otwiera okno odinstalowania; Android wymaga, żeby użytkownik je potwierdził. Po ponownym zainstalowaniu urządzenie zgłosi się jako nowe, z nowym identyfikatorem.</p></details></div>`;
+    const act = async payload => { try { const y = scrollY; await renderDevices(await api('/api/admin/devices', payload)); scrollTo(0, y); } catch (e) { $('#err') ? $('#err').textContent = e.message : fail(e); } };
+    const rules = ch => act({ action: 'rules', auto: j.rules.auto, books: { ...j.rules.books }, ...ch });
+    $('#auto').onclick = () => rules({ auto: !j.rules.auto });
+    app.querySelectorAll('[data-rule]').forEach(b => b.onclick = () => rules({ books: { ...j.rules.books, [b.dataset.rule]: !j.rules.books[b.dataset.rule] } }));
+    const list = () => {
+      const q = devQuery.toLowerCase(), qi = q.replace(/[^a-z0-9]/g, '');
+      const shown = j.devices.filter(d => !q || (qi && d.id.toLowerCase().includes(qi)) || [d.name, d.hw && d.hw.model].join(' ').toLowerCase().includes(q));
+      $('#devs').innerHTML = shown.map(row).join('') || `<p class="d">${j.devices.length ? 'Nic nie pasuje.' : 'Żadne urządzenie jeszcze się nie zgłosiło.'}</p>`;
+      $('#devs').querySelectorAll('.dev').forEach(el => {
+        const d = j.devices.find(x => x.id === el.dataset.dev);
+        el.querySelectorAll('[data-book]').forEach(b => b.onclick = () => act({ id: d.id, action: 'book', book: b.dataset.book, on: !d.books[b.dataset.book] }));
+        el.querySelectorAll('[data-state]').forEach(b => b.onclick = () => {
+          if (b.dataset.state === 'wipe' && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Na pewno? Usunie dane z urządzenia'; return; }
+          act({ id: d.id, action: 'state', state: b.dataset.state });
+        });
+        el.querySelector('[data-del]')?.addEventListener('click', () => act({ id: d.id, action: 'delete' }));
+        el.querySelector('[data-name]').onclick = e => {
+          const box = e.target.parentElement;
+          box.innerHTML = `<input type="text" maxlength="60" aria-label="Nazwa urządzenia" placeholder="np. telefon Ani" value="${esc(d.name)}"><button class="btn sm">Zapisz</button>`;
+          const i = box.querySelector('input'), ok = () => act({ id: d.id, action: 'name', name: i.value });
+          i.focus(); i.onkeydown = ev => { if (ev.key === 'Enter') ok(); }; box.querySelector('button').onclick = ok;
+        };
+      });
+    };
+    list(); $('#dq').oninput = e => { devQuery = e.target.value; list(); };
+  }
+
+  // Statystyki z urządzeń, których użytkownicy się zgodzili
+  const FEAT = { transpozycja: 'Transpozycja', nuty: 'Nuty', przewijanie: 'Przewijanie', stroik: 'Stroik', druk: 'Wydruk', sesja: 'Wspólne śpiewanie', odsylacz: 'Odsyłacz z Brewiarza+' };
+  const KIND = { phone: 'telefon', tablet: 'tablet', desktop: 'komputer' };
+  let range = 30;
+  async function renderStats() {
+    $('#logout').style.display = '';
+    let j; try { j = await api('/api/admin/stats?days=' + range); } catch (e) { return fail(e); }
+    const D = d => new Date(d + 'T12:00').toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' }), num = n => n.toLocaleString('pl-PL');
+    const max = Math.max(1, ...j.byDay.map(x => x.devices)), step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(x => max / x <= 4) || Math.ceil(max / 4), top = Math.ceil(max / step) * step;
+    const line = x => `${D(x.day)}: urządzenia ${num(x.devices)}, uruchomienia ${num(x.open)}, minuty ${num(x.min)}`;
+    const bars = (title, rows, names) => `<div class="card"><h2>${title}</h2>${rows.length ? rows.map(([n, v]) => `<div class="bar"><span class="n" title="${esc((names && names[n]) || n)}">${esc((names && names[n]) || n)}</span><span class="v">${num(v)}</span><i style="width:${100 * v / rows[0][1]}%"></i></div>`).join('') : '<p class="d">Jeszcze brak danych.</p>'}</div>`;
+    app.innerHTML = nav('statystyki') + `<div class="tabs">${[[7, '7 dni'], [30, '30 dni'], [90, '90 dni'], [365, 'rok']].map(([n, t]) => `<button class="chip${range === n ? ' on' : ''}" data-range="${n}">${t}</button>`).join('')}</div>
+      <p class="d">Zgodę na statystyki ma ${num(j.consent)} z ${num(j.total)} urządzeń. Liczby dotyczą tylko ich.</p>
+      <div class="tiles">${[[j.active, 'aktywne urządzenia'], [j.open, 'uruchomienia'], [j.min < 600 ? j.min : Math.round(j.min / 60), j.min < 600 ? 'minuty używania' : 'godziny używania'], [j.plays, 'otwarcia pieśni']].map(([v, n]) => `<div class="tile"><b>${num(v)}</b><span>${n}</span></div>`).join('')}</div>
+      <div class="card" style="margin-top:14px"><h2>Aktywne urządzenia dziennie</h2>
+        <div class="plot">${Array.from({ length: Math.round(top / step) }, (_, i) => `<div class="gl" style="bottom:${100 * (i + 1) * step / top}%"><span>${num((i + 1) * step)}</span></div>`).join('')}${j.byDay.map((x, i) => `<div class="c" data-i="${i}"${j.byDay.length <= 31 ? ` tabindex="0" role="img" aria-label="${esc(line(x))}"` : ''}><i style="height:${100 * x.devices / top}%"></i></div>`).join('')}</div>
+        <div class="xax"><span>${D(j.byDay[0].day)}</span><span>${D(j.byDay[Math.floor(j.byDay.length / 2)].day)}</span><span>${D(j.byDay[j.byDay.length - 1].day)}</span></div><div class="tip" id="tip">Dziś: ${line(j.byDay[j.byDay.length - 1]).replace(/^[^:]*: /, '')}</div>
+        <details><summary>Tabela</summary><table><tr><th>Dzień</th><th>Urządzenia</th><th>Uruchomienia</th><th>Minuty</th></tr>${j.byDay.filter(x => x.devices).reverse().map(x => `<tr><td>${D(x.day)}</td><td>${num(x.devices)}</td><td>${num(x.open)}</td><td>${num(x.min)}</td></tr>`).join('')}</table></details></div>
+      <div class="grid">${bars('Najczęściej otwierane pieśni', j.songs)}<div>${bars('Funkcje (użycia)', j.feat, FEAT)}${bars('Miejsca (urządzenia)', j.place)}</div>
+      ${bars('Modele (urządzenia)', j.model)}<div>${bars('Systemy (urządzenia)', j.system)}${bars('Rodzaj sprzętu', j.kind, KIND)}</div>${bars('Wersje aplikacji (wszystkie urządzenia)', j.version)}</div>`;
+    app.querySelectorAll('[data-range]').forEach(b => b.onclick = () => { range = +b.dataset.range; renderStats(); });
+    app.querySelectorAll('.plot .c').forEach(c => { const show = () => { $('#tip').textContent = line(j.byDay[c.dataset.i]); }; c.onmouseenter = c.onfocus = c.onclick = show; });
   }
 
   function diff(a, b) {
@@ -163,7 +229,8 @@
   async function route() {
     if (!pass) return login();
     const id = location.hash.slice(1);
-    if (id === 'kody') return renderCodes();
+    if (id === 'urzadzenia') return renderDevices();
+    if (id === 'statystyki') return renderStats();
     if (id) return renderItem(id);
     try { await load(); renderList(); } catch (e) { login(e.message); }
   }

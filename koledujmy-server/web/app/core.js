@@ -172,7 +172,7 @@
   function parseStrum(val) { const k = val.indexOf('|'); return { strum: (k >= 0 ? val.slice(0, k) : val).trim(), strumNote: k >= 0 ? val.slice(k + 1).trim() : '' }; }
 
   function parseSong(text, extra) {
-    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], songbook: [], number: 0, ref: '', alt: [], sections: [], abc: '', variants: [], raw: text };
+    const song = { title: '', subtitle: '', source: '', category: '', language: '', notation: 'pl', key: '', capo: 0, time: '', strum: '', strumNote: '', tags: [], songbook: [], number: 0, link: '', ref: '', alt: [], sections: [], abc: '', variants: [], raw: text };
     Object.assign(song, extra || {});
     const lines = String(text || '').replace(/\r/g, '').split('\n');
     let cur = null;
@@ -223,6 +223,7 @@
           case 'songbook': song.songbook = val.split(/[,;]/).map(s => s.trim()).filter(Boolean); break;
           case 'number': song.number = parseInt(val, 10) || 0; break;
           case 'ref': song.ref = val; break;
+          case 'link': song.link = /^https:\/\//.test(val) ? val : ''; break;
           case 'alt': song.alt = val.split('|').map(s => s.trim()).filter(Boolean); break;
           case 'artist': case 'composer': case 'lyricist': case 'author': meta[name] = val; break;
           case 'start_of_chorus': case 'soc': startSection('chorus', val || 'Ref.'); explicit = true; break;
@@ -847,6 +848,8 @@
     const dir = String(id || '').split('/')[0];
     return [dir === 'neo' ? 'neo' : dir === 'ogn' ? 'ognisko' : 'koledy'];
   }
+  /** Czy pieśń ma tekst (pozycja z samym odsyłaczem {link: …} go nie ma). */
+  function hasText(song) { return song.sections.some(s => s.lines.some(l => !l.comment && lineText(l).trim())); }
   /** „Ps 42–43; Iz 12, 1nn” → [{ book: 'Ps', from: 42, to: 43 }, { book: 'Iz', from: 12, to: 12 }]: rozdziały, bez wersetów. */
   function parseRefs(text) {
     const out = [];
@@ -1052,6 +1055,6 @@ A pokój na ziemi. | C G C`;
   global.Kol = {
     parseChord, chordName, flatNames, tokenizeChords, parseSong, renderSong, applyVariant, voicings, ukeVoicings, diagramSvg, strumHtml, bestCapo,
     allChords, hasChords, easyChord, normalize, searchIndex, searchSongs, firstLyrics, lineText, slugify, esc, AI_PROMPT, simplify, fromPlainText, ocrToText, isChordLine,
-    PL_NAMES, INT_NAMES, BOOKS, booksOf, parseRefs, matchesRef,
+    PL_NAMES, INT_NAMES, BOOKS, booksOf, hasText, parseRefs, matchesRef,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
