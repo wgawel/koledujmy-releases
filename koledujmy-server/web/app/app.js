@@ -42,7 +42,7 @@
   };
   const DEFAULTS = {
     theme: 'auto', notation: 'pl', chords: 'show', repeatChords: true, fontSize: 19, keepScreenOn: true, volumeKeys: true,
-    books: ['koledy', 'ognisko'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://spiewajmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
+    books: ['koledy'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://spiewajmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
     notesMode: false, notesZoom: 100, simpleChords: false,
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
@@ -1078,7 +1078,7 @@
     if (consent === null) return 'consent';
     return '';
   }
-  const STATS_TEXT = `<ul class="plain"><li>ile razy i jak długo używasz aplikacji, które pieśni i funkcje otwierasz</li><li>model urządzenia, system i wersja aplikacji</li><li>kraj, a jeśli da się ustalić, miasto: tylko na podstawie połączenia z internetem, bez dostępu do lokalizacji telefonu</li></ul>`;
+  const STATS_TEXT = `<ul class="plain"><li>które pieśni i funkcje są najpopularniejsze — pomagają w rozwoju śpiewnika</li><li>rodzaj urządzenia i wersja aplikacji — ułatwiają naprawianie problemów</li><li>przybliżona lokalizacja (kraj/miasto) na podstawie połączenia z internetem — bez dostępu do GPS</li></ul>`;
   const idHtml = () => (dev ? `<div class="devid"><div><small>Identyfikator urządzenia</small><b>${dev.id.slice(0, 4)}-${dev.id.slice(4)}</b></div><button class="btn sm sec2" data-shareid>${icon('share', 'width="16" height="16"')} Udostępnij</button></div>` : '');
   function shareId() {
     const text = `Śpiewajmy, identyfikator mojego urządzenia: ${dev.id.slice(0, 4)}-${dev.id.slice(4)}`;
@@ -1092,13 +1092,13 @@
       wait: ['Czekamy na zgodę', '<p>To urządzenie jest zgłoszone. Śpiewniki pojawią się, gdy administrator je zatwierdzi. Możesz wysłać mu identyfikator.</p>'],
       off: ['Dostęp jest wyłączony', '<p>Administrator wyłączył śpiewniki na tym urządzeniu. Jeśli to pomyłka, wyślij mu identyfikator.</p>'],
       wipe: ['Aplikacja została wyłączona', `<p>Administrator zakończył jej działanie na tym urządzeniu. Pieśni i ustawienia zostały usunięte.</p>${native.has ? '<div class="btns"><button class="btn" id="g-uninstall">Odinstaluj aplikację</button></div>' : '<p>Możesz usunąć ikonę z ekranu początkowego.</p>'}`],
-      consent: ['Czy możemy zbierać statystyki?', `<p>Pomogą rozwijać śpiewnik. Zobaczy je tylko administrator, przy identyfikatorze tego urządzenia:</p>${STATS_TEXT}<p>Bez zgody aplikacja działa tak samo. Decyzję zmienisz w Ustawieniach; po wycofaniu zgody zebrane dane znikają z serwera.</p>
-        <div class="btns two"><button class="btn sec2" data-consent="0">Nie zgadzam się</button><button class="btn sec2" data-consent="1">Zgadzam się</button></div>`],
+      consent: ['Pomóż rozwijać śpiewnik', `<p>Anonimowe statystyki pomagają ulepszać Śpiewajmy. Zobaczy je tylko administrator:</p>${STATS_TEXT}<p>Aplikacja działa tak samo niezależnie od Twojej decyzji. Możesz ją zmienić w Ustawieniach.</p>
+        <div class="btns two"><button class="btn sec2" data-consent="0">Nie teraz</button><button class="btn sec2" data-consent="1">Zgadzam się</button></div>`],
     }[g];
     return `<main id="gate"><div class="wrap gate"><p class="brand big">Śpiewajmy</p><h1>${T[0]}</h1>${T[1]}
       ${g === 'consent' || (g === 'start' && !syncError) ? '' : `<div class="btns"><button class="btn${g === 'start' ? '' : ' sec2'}" id="g-retry">Sprawdź ponownie</button></div>`}${g === 'start' ? '' : idHtml()}</div></main>`;
   }
-  function setConsent(on) { consent = on; store.set('consent', on); if (!on) { usage = {}; store.del('usage'); store.del('batch'); } else record('open'); syncDevice(); }
+  function setConsent(on) { consent = on; store.set('consent', on); if (on) record('open'); syncDevice(); }
   function bindGate() {
     $('#g-retry')?.addEventListener('click', async e => { e.currentTarget.disabled = true; const ok = await syncDevice(true); keepScroll(render); if (!ok) toast('Nie udało się: ' + syncError); });
     $('#g-uninstall')?.addEventListener('click', () => native.call('requestUninstall'));
@@ -1199,9 +1199,9 @@
         ${BOOKS.map(b => `<div class="setrow"><div>${esc(b.full)}<div class="d">${bookInfoText(b.id)}</div></div>${allowed(b.id) ? `<button class="switch${settings.books.includes(b.id) ? ' on' : ''}" data-bookon="${b.id}" aria-label="${esc(b.full)}"></button>` : ''}</div>`).join('')}
         <div class="setrow"><div>Aktualizuj pieśni automatycznie<div class="d">nowe i poprawione pieśni bez instalowania nowej wersji aplikacji</div></div>${sw('autoSongs')}</div>
         <div class="btns"><button class="btn sec2 sm" id="s-songs">Sprawdź nowe pieśni</button></div></div>
-      <div class="card"><h2>To urządzenie</h2>${idHtml()}<p class="d">Po identyfikatorze administrator rozpozna Twoje urządzenie i może zmienić dostęp do śpiewników.</p>
-        <div class="setrow"><div>Statystyki używania<div class="d">wyłączenie usuwa zebrane dane z serwera</div></div><button class="switch${consent === true ? ' on' : ''}" id="s-consent" aria-label="Statystyki używania"></button></div>
-        <details><summary>Co zbieramy</summary>${STATS_TEXT}</details></div>
+      <div class="card"><div class="setrow"><div>Statystyki używania<div class="d">pomagają rozwijać śpiewnik</div></div><button class="switch${consent === true ? ' on' : ''}" id="s-consent" aria-label="Statystyki używania"></button></div>
+        <details><summary>Co zbieramy</summary>${STATS_TEXT}</details>
+        <details class="dev-details"><summary class="d">To urządzenie</summary>${idHtml()}</details></div>
       </div></main>`;
   }
   function updateHtml() {

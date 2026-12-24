@@ -25,8 +25,9 @@ async function load() {
     const m = new Map();
     for (const f of await readdir(DIR)) if (/^[A-Z0-9]{8}\.json$/.test(f)) { try { const d = JSON.parse(await readFile(join(DIR, f), 'utf8')); m.set(d.id, d); } catch (e) { console.warn('urządzenie:', f, e.message); } }
     try { rules = JSON.parse(await readFile(RULES, 'utf8')); } catch (e) { rules = {}; }
-    // Domyślnie nowe urządzenie dostaje od razu zgodę na wszystkie śpiewniki
-    rules = { auto: rules.auto !== false, books: Object.fromEntries(Object.keys(BOOKS).map(b => [b, rules.books?.[b] !== false])) };
+    // Domyślnie nowe urządzenie dostaje od razu zgodę na kolędy; Droga i Ognisko wyłączone
+    const OFF_BY_DEFAULT = new Set(['neo', 'ognisko']);
+    rules = { auto: rules.auto !== false, books: Object.fromEntries(Object.keys(BOOKS).map(b => [b, OFF_BY_DEFAULT.has(b) ? !!rules.books?.[b] : rules.books?.[b] !== false])) };
     return all = m;
   })();
 }
@@ -94,7 +95,7 @@ export async function sync(req, b) {
     // ponowione wysłanie tej samej paczki nie liczy się drugi raz
     if (b.batch && b.batch !== d.batch) { d.batch = text(b.batch, 40); for (const [day, x] of Object.entries(b.days || {}).slice(0, 60)) addDay(d, day, x); }
     for (const day of Object.keys(d.days)) if ((Date.now() - Date.parse(day)) / 86400000 > KEEP_DAYS) delete d.days[day];
-  } else { d.hw = null; d.place = null; d.days = {}; d.batch = ''; } // cofnięta zgoda usuwa zebrane dane
+  } // cofnięta zgoda nie usuwa zebranych danych
   await save(d);
   return answer(d);
 }
