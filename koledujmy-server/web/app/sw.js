@@ -1,5 +1,5 @@
 /* Śpiewajmy – service worker wersji internetowej: praca bez internetu i aktualizacje. */
-const VERSION = '1.0.78-c6ad65e';
+const VERSION = '1.0.80-test-34c0716';
 const CACHE = 'koledujmy-app-' + VERSION;
 const FILES = ['./', 'style.css', 'qrcode.js', 'core.js', 'app.js', 'tuner.js', 'print.js', 'abcjs.min.js',
   'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];

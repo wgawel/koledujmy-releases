@@ -5,11 +5,15 @@
 
   const MM = 96 / 25.4, PT = 96 / 72;
   const FORMATS = {
-    a5: { w: 148, h: 210, m: [11, 12, 13, 12], base: 11.5, min: 9, toc: 10.5, title: 22 },
-    a4: { w: 210, h: 297, m: [15, 16, 17, 16], base: 13.5, min: 10.5, toc: 12, title: 28 },
+    a5: { w: 148, h: 210, m: [11, 12, 13, 12], base: 11.5, min: 9, toc: 10.5, title: 22, staff: 6, vocal: 10 },
+    a4: { w: 210, h: 297, m: [15, 16, 17, 16], base: 13.5, min: 10.5, toc: 12, title: 28, staff: 7, vocal: 11 },
   };
   const GAP = 7;   // mm między pieśniami na jednej stronie
   const COLGAP = 7; // mm między łamami
+  // Nuty: wysokość pięciolinii w mm (staff) i słowa pod nutami w pt (vocal) są stałe, niezależne od długości pieśni.
+  const STAFF_UNITS = 31; // wysokość pięciolinii w jednostkach abcjs (skala 1)
+  const SYSGAP = 1.5; // mm między systemami
+  const SCAN_MIN = 0.85; // skan wolno zmniejszyć najwyżej do 85% szerokości strony, żeby zmieścił się pod tytułem
 
   const CSS = `
 @page { size: var(--kp-w) var(--kp-h); margin: 0; }
@@ -23,6 +27,9 @@
 .kp-song + .kp-song { margin-top: ${GAP}mm; }
 .kp-song h2 { font-size: 1.3em; line-height: 1.15; margin: 0 0 .15em; font-weight: 700; }
 .kp-song .kp-meta { font: .72em system-ui, -apple-system, "Noto Sans", sans-serif; color: #444; margin: 0 0 .5em; }
+.kp-notes { margin: 0 0 3mm; }
+.kp-sys { margin: 0 0 ${SYSGAP}mm; break-inside: avoid; }
+.kp-sys svg, .kp-sys img { display: block; margin: 0 auto; }
 .kp-cols { display: flex; gap: ${COLGAP}mm; align-items: flex-start; }
 .kp-cols > div { flex: 1 1 0; min-width: 0; }
 .kp .sec { margin: 0 0 .75em; }
@@ -71,7 +78,67 @@
   // Sekcje z HTML pieśni (renderSong daje ciąg <section>…</section>)
   function splitSections(html) { return html.match(/<section[\s\S]*?<\/section>/g) || [html]; }
 
-  function songHead(it) { return `<h2>${esc(it.title)}</h2>${it.meta ? `<div class="kp-meta">${esc(it.meta)}</div>` : ''}`; }
+  function songHead(it) { return it.cont ? contHead(it) + notesDiv(it.sys) : `<h2>${esc(it.title)}</h2>${it.meta ? `<div class="kp-meta">${esc(it.meta)}</div>` : ''}${notesDiv(it.sys)}`; }
+  function notesDiv(sys) { return sys && sys.length ? `<div class="kp-notes">${sys.map(x => x.html).join('')}</div>` : ''; }
+
+  // ---------- Nuty ----------
+  // Zapis ABC → lista systemów (osobne SVG w milimetrach), żeby strona łamała się tylko między systemami
+  function abcSystems(n, f, W, chords) {
+    const scale = f.staff * MM / STAFF_UNITS, u = pt => Math.round(pt / scale * 10) / 10; // abcjs liczy czcionki w pt
+    const m = measurer(); m.style.width = W + 'px'; m.innerHTML = '<div></div>';
+    const abc = n.abc.split('\n').filter(l => !/^\s*[TQ]:/.test(l))
+      .map(l => chords || /^\s*(%|[A-Za-z]:)/.test(l) ? l : l.replace(/"(?![\^_<>@])[^"]*"/g, ''))
+      .map(l => /^\s*w:/.test(l) ? l.replace(/([^\s*_|~-])(?=\s|$)/g, '$1\u00a0\u200b').replace(/^(\s*w:)\u00a0\u200b/, '$1') : l).join('\n'); // odstęp po słowie, żeby się nie sklejały (abcjs obcina same spacje, stąd \u200b)
+    const font = (pt, st) => `sans-serif ${u(pt)}${st ? ' ' + st : ''}`;
+    window.ABCJS.renderAbc(m.firstElementChild, abc, {
+      staffwidth: Math.floor(W / scale) - 4, paddingleft: 1, paddingright: 1, paddingtop: 1, paddingbottom: 1, oneSvgPerLine: true,
+      wrap: { minSpacing: 1.4, maxSpacing: 2.4, preferredMeasuresPerLine: 4 },
+      visualTranspose: n.transpose || 0, foregroundColor: '#111', add_classes: true,
+      format: { gchordfont: font(f.vocal, 'bold'), vocalfont: font(f.vocal), annotationfont: font(f.vocal - 1), textfont: font(f.vocal - 1), composerfont: font(f.vocal - 1.5, 'italic') },
+    });
+    if (n.rename) n.rename(m);
+    const out = [];
+    m.querySelectorAll('svg').forEach(svg => {
+      const b = svg.getBBox(); if (!b.width || !b.height) return;
+      // Kadr według tego, co naprawdę narysowano; system szerszy niż strona jest zmniejszany, nigdy obcinany
+      const x = Math.min(0, b.x), vw = Math.max(b.x + b.width, W / scale - 2) - x, y = b.y - 1, vh = b.height + 2;
+      const k = Math.min(scale, W / vw), w = vw * k / MM, h = vh * k / MM;
+      svg.setAttribute('viewBox', `${x.toFixed(1)} ${y.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`);
+      svg.setAttribute('width', w.toFixed(2) + 'mm'); svg.setAttribute('height', h.toFixed(2) + 'mm'); svg.removeAttribute('style');
+      out.push({ html: `<div class="kp-sys">${svg.outerHTML}</div>`, h: (h + SYSGAP) * MM });
+    });
+    m.innerHTML = '';
+    return out;
+  }
+  // Skan: na całą szerokość strony; gdy przez tytuł brakuje trochę miejsca, najwyżej o 15% mniejszy
+  function scanPiece(sc, W, room, full) {
+    let w = Math.min(W, (full - SYSGAP * MM - 1) * sc.w / sc.h);
+    const fit = (room - SYSGAP * MM - 1) * sc.w / sc.h;
+    if (fit < w && fit >= W * SCAN_MIN) w = fit;
+    const h = w * sc.h / sc.w;
+    return { html: `<div class="kp-sys"><img src="${sc.src}" alt="" style="width:${(w / MM).toFixed(2)}mm;height:${(h / MM).toFixed(2)}mm"></div>`, h: h + SYSGAP * MM };
+  }
+  // Rozkłada nuty na strony. Ostatnia część zostaje przy pieśni (it.sys), wcześniejsze strony wracają jako gotowe.
+  function placeNotes(it, f, W, H, chords) {
+    const m = measurer(); m.style.width = W + 'px';
+    const top = cont => { m.innerHTML = `<div class="kp-song" style="font-size:${f.base + 1.5}pt">${cont ? contHead(it) : songHead(it)}<div></div></div>`; const e = m.firstElementChild; return e.lastElementChild.getBoundingClientRect().top - e.getBoundingClientRect().top; };
+    const end = 3 * MM, head = top(false) + end, cont = top(true) + end;
+    const src = it.notes.abc ? abcSystems(it.notes, f, W, chords) : it.notes.scans;
+    const pages = [[]]; let left = H - head;
+    src.forEach(x => {
+      let pc = x.src ? scanPiece(x, W, left, H - cont) : x;
+      if (pc.h > left && (pages[pages.length - 1].length || pages.length === 1)) {
+        pages.push([]); left = H - cont;
+        if (x.src) pc = scanPiece(x, W, left, left);
+      }
+      pages[pages.length - 1].push(pc); left -= pc.h;
+    });
+    const before = pages.slice(0, -1).map((sys, i) => `<div class="kp-song" style="font-size:${f.base}pt">${i ? contHead(it) + notesDiv(sys) : songHead({ ...it, sys })}</div>`);
+    it.sys = pages[pages.length - 1];
+    it.cont = before.length > 0;
+    return before;
+  }
+  function contHead(it) { return `<div class="kp-meta">${esc(it.title)} (cd.)</div>`; }
   function blockHtml(it, lay, secs) {
     const s = secs || it.secs;
     const body = lay.cols === 2
@@ -118,17 +185,19 @@
       col = []; page.cols.push(col);
       left = H - (pages.length === 1 ? head : contH);
     };
+    // Pierwsza strona bywa niższa (tytuł, nuty): szukaj łamu, w którym fragment naprawdę się mieści
+    const nextCol = need => { do newCol(); while (need > left && left < H - contH - 1); };
     newCol();
     secs.forEach(sc => {
       const need = sc.h + (col.length ? gap : 0);
       if (need <= left) { col.push(sc.el.outerHTML); left -= need; return; }
-      if (sc.h <= H - contH && col.length) { newCol(); col.push(sc.el.outerHTML); left -= sc.h; return; }
+      if (sc.h <= H - contH && (col.length || (it.sys && left < H - contH - 1))) { nextCol(sc.h); col.push(sc.el.outerHTML); left -= sc.h; return; }
       // dzielimy zwrotkę po wierszach
       let part = [], ph = col.length ? gap : 0;
       const flush = () => { if (!part.length) return; const c = sc.el.cloneNode(false); part.forEach(k => c.appendChild(k.cloneNode(true))); col.push(c.outerHTML); left -= ph; part = []; };
       sc.kids.forEach(k => {
-        if (part.length && ph + k.h > left) { flush(); newCol(); ph = 0; }
-        else if (!part.length && ph + k.h > left && col.length) { newCol(); ph = 0; }
+        if (part.length && ph + k.h > left) { flush(); nextCol(k.h); ph = 0; }
+        else if (!part.length && ph + k.h > left && (col.length || (it.sys && left < H - contH - 1))) { nextCol(k.h); ph = 0; }
         part.push(k.el); ph += k.h;
       });
       flush();
@@ -173,6 +242,11 @@
     // 1) Dla każdej pieśni: największa czcionka, przy której mieści się na jednej stronie
     const blocks = items.map(it0 => {
       const it = { ...it0, secs: splitSections(it0.html) };
+      const before = it.notes ? placeNotes(it, f, W, H, opts.chords) : [];
+      if (before.length) { // nuty dłuższe niż strona: tekst zaczyna się pod ostatnim systemem
+        const one = flow(it, f.base, 1, W, colW, H), two = flow(it, f.base, 2, W, colW, H);
+        return { it, multi: before.concat(two.length < one.length ? two : one) };
+      }
       let lay = null, fallback = null;
       for (let size = f.base; size >= f.min - 0.01; size -= 0.5) {
         const r = measure(it, size, W, colW);

@@ -50,7 +50,7 @@
   const saveSettings = () => store.set('settings', settings);
   let favs = new Set(store.get('favs', []));
   let printList = store.get('printList', []);
-  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, newPage: false, title: '' }, store.get('printOpts', {}));
+  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, notes: false, newPage: false, title: '' }, store.get('printOpts', {}));
   let userSongs = store.get('userSongs', {}); // id -> cho
   let songPrefs = store.get('songPrefs', {}); // id -> {t, s, c}
 
@@ -440,8 +440,11 @@
       visualTranspose: prefs(s.id).t || 0, foregroundColor: fg, add_classes: true,
       format: { gchordfont: 'sans-serif 13 bold', vocalfont: 'sans-serif 13', annotationfont: 'sans-serif 12', titlefont: 'sans-serif 18 bold', subtitlefont: 'sans-serif 13', composerfont: 'sans-serif 11 italic' },
     });
-    // Akordy w polskim zapisie (a, H, B…), jak w tekście
-    const names = $$('#abcout .abcjs-chord').flatMap(t => t.querySelectorAll('tspan').length ? [...t.querySelectorAll('tspan')] : [t])
+    nameAbcChords(el, s);
+  }
+  // Akordy nad nutami w polskim zapisie (a, H, B…), jak w tekście (ekran i druk)
+  function nameAbcChords(root, s) {
+    const names = $$('.abcjs-chord', root).flatMap(t => t.querySelectorAll('tspan').length ? [...t.querySelectorAll('tspan')] : [t])
       .map(n => [n, Kol.parseChord(n.textContent.trim().replace(/♯/g, '#').replace(/♭/g, 'b'), 'int')]).filter(x => x[1]);
     const flats = Kol.flatNames(Kol.allChords(songFor(s)), prefs(s.id).t || 0); // As czy Gis: tak samo jak w tekście
     if (settings.notation === 'pl') names.forEach(([n, c]) => { n.textContent = Kol.chordName(c, 'pl', 0, flats); });
@@ -1511,9 +1514,10 @@
         <div class="setrow"><div>Format strony<div class="d">A5 to połowa kartki A4 – wygodny zeszyt; tekst dobrany tak, by był czytelny</div></div>${pseg('format', [['a5', 'A5'], ['a4', 'A4']])}</div>
         <div class="setrow"><div>Spis treści</div>${psw('toc')}</div>
         <div class="setrow"><div>Akordy<div class="d">w stroju i wersji ustawionej przy pieśni</div></div>${psw('chords')}</div>
+        <div class="setrow"><div>Nuty<div class="d">nad tekstem, w pieśniach, które je mają${printList.length ? ` (${printList.filter(id => hasNotes(byId[id])).length} z ${printList.length})` : ''}; wielkość jak w śpiewniku, a na A4 większe niż na A5</div></div>${psw('notes')}</div>
         <div class="setrow"><div>Każda pieśń od nowej strony<div class="d">wyłączone: krótkie pieśni dzielą stronę</div></div>${psw('newPage')}</div>
         <div class="setrow"><div style="flex:1">Tytuł na pierwszej stronie<input id="p-title" type="text" value="${esc(o.title)}" placeholder="np. Kolędy – Wigilia 2026" style="margin-top:6px;width:100%"></div></div>
-        <p class="d" style="margin:8px 0 0">Każda pieśń mieści się na jednej stronie: dłuższe dostają mniejszą czcionkę albo dwa łamy, ale nie mniejszą niż czytelna. Tylko bardzo długie przechodzą na kolejną stronę.</p></div>
+        <p class="d" style="margin:8px 0 0">Każda pieśń mieści się na jednej stronie: dłuższe dostają mniejszą czcionkę albo dwa łamy, ale nie mniejszą niż czytelna. Tylko bardzo długie, zwłaszcza z nutami, przechodzą na kolejną stronę.</p></div>
       <div class="btns" style="margin:4px 0 24px"><button class="btn" id="p-go"${printList.length ? '' : ' disabled'}>${icon('print', 'width="18" height="18"')} Utwórz PDF / drukuj</button></div>
       </div></main>`;
   }
@@ -1552,8 +1556,34 @@
       el.querySelector('#pk-done').onclick = () => { closeSheet(); keepScroll(render); };
     });
   }
-  function makePrint() {
-    if (!window.KolPrint || !printList.length) return;
+  // Nuty do druku: zapis ABC albo skany wczytane do dokumentu (drukowany dokument nie ma dostępu do serwera)
+  async function printNotes(s) {
+    const song = songFor(s);
+    if (song.abc) { await loadAbcjs(); return { abc: song.abc, transpose: prefs(s.id).t, rename: root => nameAbcChords(root, s) }; }
+    const scans = [];
+    for (let i = 1; i <= s.notes.n; i++) {
+      const url = await noteObjectUrl(noteUrl(s, i));
+      const blob = await (await fetch(url)).blob(); URL.revokeObjectURL(url);
+      const src = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(blob); });
+      const img = new Image(); img.src = src; await img.decode();
+      scans.push({ src, w: img.naturalWidth, h: img.naturalHeight });
+    }
+    return { scans };
+  }
+  let printing = false;
+  async function makePrint() {
+    if (!window.KolPrint || !printList.length || printing) return;
+    printing = true;
+    const notes = {}, failed = [];
+    if (printOpts.notes) {
+      toast('Przygotowuję nuty…');
+      for (const id of printList) if (hasNotes(byId[id])) try { notes[id] = await printNotes(byId[id]); } catch (e) { console.warn('nuty', id, e); failed.push(byId[id].song.title); }
+    }
+    printing = false;
+    if (!failed.length) return printPages(notes);
+    confirmSheet(`Nie udało się wczytać nut: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` i jeszcze ${failed.length - 3}` : ''}. Sprawdź internet. Drukować te pieśni bez nut?`, () => printPages(notes));
+  }
+  function printPages(notes) {
     record('feat', 'druk'); toast('Przygotowuję strony…');
     setTimeout(() => {
       const o = printOpts;
@@ -1563,7 +1593,9 @@
         const meta = [];
         if (o.chords && s.song.capo) meta.push(`Kapodaster: ${s.song.capo}. próg`);
         if (o.chords && p.t) meta.push(`transpozycja ${p.t > 0 ? '+' : ''}${p.t}`);
-        return { id, title: s.song.title, meta: meta.join(' · '), html: r.html };
+        const nt = notes[id];
+        if (o.chords && nt && nt.scans && (((notesShift(s) || 0) - p.t) % 12)) meta.push('nuty w innej tonacji niż akordy');
+        return { id, notes: nt, title: s.song.title, meta: meta.join(' · '), html: r.html };
       });
       let res;
       try { res = KolPrint.layout(items, { format: o.format, toc: o.toc, title: o.title, newPage: o.newPage, chords: o.chords }); }
@@ -1584,7 +1616,7 @@
       const prevTitle = document.title; document.title = name;
       const done = () => { document.title = prevTitle; box.remove(); st.remove(); window.removeEventListener('afterprint', done); };
       window.addEventListener('afterprint', done);
-      setTimeout(() => window.print(), 50);
+      Promise.all([...box.querySelectorAll('img')].map(i => i.decode().catch(() => {}))).then(() => setTimeout(() => window.print(), 50));
     }, 30);
   }
 
