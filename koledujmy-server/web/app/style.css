@@ -1,14 +1,14 @@
 /* Śpiewajmy – wspólne style aplikacji i strony gości */
 :root {
   --bg: #fbf7ef; --bg2: #f3ecdf; --card: #fffdf8; --fg: #2a2118; --fg2: #6f6252; --line: #e3d8c5;
-  --acc: #a3242f; --acc-fg: #fff; --gold: #b07d1a; --chord: #a3242f; --chip: #efe5d3; --shadow: 0 1px 3px rgba(60,40,10,.12);
+  --acc: #a3242f; --acc-fg: #fff; --gold: #b07d1a; --chord: #a3242f; --letter: #1d4f91; --chip: #efe5d3; --shadow: 0 1px 3px rgba(60,40,10,.12);
   --rep: #b9a78f; --ok: #2e7d32;
   --fs: 19px;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
   --bg: #0f1420; --bg2: #161d2d; --card: #1a2233; --fg: #ece6da; --fg2: #9aa3b5; --line: #2a3448;
-  --acc: #e0b14a; --acc-fg: #1a1406; --gold: #e0b14a; --chord: #f0c35a; --chip: #232c40; --shadow: 0 1px 3px rgba(0,0,0,.4);
+  --acc: #e0b14a; --acc-fg: #1a1406; --gold: #e0b14a; --chord: #f0c35a; --letter: #8fbcff; --chip: #232c40; --shadow: 0 1px 3px rgba(0,0,0,.4);
   --rep: #6b7488; --ok: #81c784;
   color-scheme: dark;
 }
@@ -224,6 +224,25 @@ body.tv .tvcols .sec { break-inside: avoid; }
 .notes .abcout { min-height: 120px; padding: 0 6px; }
 .notes .abcout svg { display: block; }
 .notes .abctext { padding-top: 14px; border-top: 1px solid var(--line); margin-top: 12px; }
+/* Zapis nut: litery i flet */
+.nbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; padding-bottom: 6px; }
+.nbar .varsw { margin: 0; } .nbar .varsw button { padding: 4px 8px; } .nbar .chip { padding: 5px 9px; }
+.nbar .d { flex: 1 0 100%; color: var(--fg2); font-size: 13px; }
+.nl { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: .7em; padding: 6px 8px; }
+.nl-m { display: inline-flex; flex-wrap: wrap; align-items: flex-end; max-width: 100%; }
+.nl-c { display: inline-flex; flex-direction: column; align-items: center; padding: 0 .28em; line-height: 1.2; }
+.nl-c i { font-style: normal; font-weight: 700; font-size: .72em; line-height: 1.2; height: 1.2em; align-self: flex-start; color: var(--chord); white-space: pre; }
+.nl-c b { font-weight: 700; color: var(--letter); white-space: pre; }
+.nl-c small { font-size: .72em; line-height: 1.3; min-height: 1.3em; white-space: pre; }
+.nl-p b, .nl-r { color: var(--fg2); }
+.nl-r { padding: 0 .2em; line-height: 1.2; margin-bottom: .94em; font-weight: 700; }
+.nl-l { align-self: stretch; border-right: 1px solid var(--fg2); margin: 0 .25em; }
+.nl-l2 { border-right-width: 3px; }
+.nl-t { flex: 0 0 100%; font-size: .7em; font-style: italic; color: var(--fg2); }
+.fing { display: block; margin: 2px auto; }
+.fingdiags { align-items: flex-start; gap: 26px; padding-left: 10px; }
+.fingdiags .fleg { display: flex; flex-direction: column; font-size: 13px; color: var(--fg2); line-height: 24px; }
+.fingdiags .fleg div:nth-child(2) { margin-top: 28px; } .fingdiags .fleg div:nth-child(3) { margin-top: 48px; }
 /* Przełącznik wersji akordów (pełne / prostsze) */
 .varsw { display: inline-flex; background: var(--chip); border-radius: 16px; padding: 2px; margin: 0 0 10px; }
 .varsw button { border: 0; background: transparent; color: var(--fg2); padding: 4px 10px; border-radius: 14px; cursor: pointer; font: inherit; font-size: 13px; }

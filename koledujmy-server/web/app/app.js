@@ -43,14 +43,14 @@
   const DEFAULTS = {
     theme: 'auto', notation: 'pl', chords: 'show', repeatChords: true, fontSize: 19, keepScreenOn: true, volumeKeys: true,
     books: ['koledy'], sessionBooks: null, speedLevel: 10, serverUrl: 'https://spiewajmy.gaw.ovh', hostName: 'Prowadzący', channel: 'stable', followMe: true, diagrams: true, autoSongs: true, instrument: 'guitar',
-    notesMode: false, notesZoom: 100, simpleChords: false,
+    notesMode: false, notesZoom: 100, flute: false, fluteSystem: 'niem', noteNames: 'off', simpleChords: false,
   };
   const settings = Object.assign({}, DEFAULTS, store.get('settings', {}));
   if (/^https?:\/\/koledujmy\./.test(settings.serverUrl)) settings.serverUrl = DEFAULTS.serverUrl; // dawny adres
   const saveSettings = () => store.set('settings', settings);
   let favs = new Set(store.get('favs', []));
   let printList = store.get('printList', []);
-  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, notes: false, newPage: false, title: '' }, store.get('printOpts', {}));
+  const printOpts = Object.assign({ format: 'a5', toc: true, chords: true, notes: false, names: 'off', flute: false, fingers: 'under', newPage: false, title: '' }, store.get('printOpts', {}));
   let userSongs = store.get('userSongs', {}); // id -> cho
   let songPrefs = store.get('songPrefs', {}); // id -> {t, s, c}
 
@@ -141,6 +141,7 @@
     add: 'M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z',
     more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
     cast: 'M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2a9 9 0 0 1 9 9h2c0-6.08-4.93-11-11-11z',
+    recorder: 'M9 1h6v22H9zM12 3.5a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM12 8.5a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM12 13.5a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM12 18.5a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4z',
     guitar: 'M19.59 3 15 7.59l-.71-.71-1.41 1.41.7.71-2.17 2.17c-.77-.41-1.69-.55-2.6-.37-1.17.23-2.06 1.03-2.48 2.06-.25.61-.82 1.05-1.48 1.1-1.04.08-1.99.66-2.52 1.62-.86 1.56-.37 3.6 1.13 4.6 1.5 1 3.54.59 4.4-.97.33-.6.4-1.28.24-1.92.66-.04 1.23-.48 1.48-1.1.41-1.02.64-2.15.4-3.31L13.71 9.7l.71.7 1.41-1.41-.71-.71L19.71 3.71 19.59 3z',
     text: 'M5 4v3h5.5v12h3V7H19V4z',
     paste: 'M19 2h-4.18C14.4.84 13.3 0 12 0S9.6.84 9.18 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z',
@@ -388,7 +389,7 @@
   // ---------- Widok pieśni ----------
   let auto = { on: false, raf: 0, last: 0, base: 0, off: 0, paused: false };
   let panel = store.get('panel', ''); // '' | 'chords' | 'speed'
-  function prefs(id) { return Object.assign({ t: 0, l: settings.speedLevel, c: null, n: null, v: null }, songPrefs[id] || {}); }
+  function prefs(id) { return Object.assign({ t: 0, l: settings.speedLevel, c: null, n: null, v: null, f: null }, songPrefs[id] || {}); }
   // Wariant akordów (np. „Prostsze akordy”) – tylko gdy pieśń go ma
   function hasVariant(s) { return !!(s.song.variants && s.song.variants.length); }
   // „Prostsze akordy” z ustawień dotyczą tylko wersji uproszczonych, nie innych melodii
@@ -429,24 +430,81 @@
     const el = $('#abcout'); if (!el || !s) return;
     try { await loadAbcjs(); } catch (e) { el.innerHTML = '<div class="nload err">Nie udało się wczytać modułu nut.</div>'; return; }
     if (!el.isConnected) return;
+    const names = settings.noteNames, t = settings.flute ? fluteShift(s) : prefs(s.id).t || 0;
+    updateNotesBar(s);
+    if (names === 'only') {
+      el.innerHTML = `<div class="nl" style="font-size:${(20 * settings.notesZoom / 100).toFixed(1)}px">${KolMelody.lettersHtml(KolMelody.forTranspose(plainAbc(s), t), t, { notation: settings.notation, chords: true, chord: chordNamer(s, t) })}</div>`;
+      bindFingers(el);
+      return;
+    }
     const zoom = 0.8 * settings.notesZoom / 100;
     const w = Math.max(240, el.clientWidth || window.innerWidth);
-    const abc = songFor(s).abc.split('\n').filter(l => !/^\s*[TQ]:/.test(l)).join('\n'); // tytuł i tempo są zbędne w aplikacji
+    let abc = KolMelody.forTranspose(plainAbc(s), t);
+    if (names === 'under') abc = KolMelody.withLetters(abc, t, settings.notation);
+    abc = KolMelody.spaceWords(abc);
     const fg = getComputedStyle(document.body).color;
     el.innerHTML = '';
     window.ABCJS.renderAbc(el, abc, {
       staffwidth: Math.floor(w / zoom) - 16, responsive: 'resize', paddingleft: 4, paddingright: 4, paddingtop: 4, paddingbottom: 8,
       wrap: { minSpacing: 1.6, maxSpacing: 2.6, preferredMeasuresPerLine: 4 },
-      visualTranspose: prefs(s.id).t || 0, foregroundColor: fg, add_classes: true,
+      visualTranspose: t, foregroundColor: fg, selectionColor: fg,
+      clickListener: settings.flute ? x => { const e = KolMelody.events(abc, t).find(n => n.note && n.start === x.startChar); if (e) showFingering(e.note.midi, KolMelody.letter(e.note, settings.notation)); } : undefined, add_classes: true,
       format: { gchordfont: 'sans-serif 13 bold', vocalfont: 'sans-serif 13', annotationfont: 'sans-serif 12', titlefont: 'sans-serif 18 bold', subtitlefont: 'sans-serif 13', composerfont: 'sans-serif 11 italic' },
     });
-    nameAbcChords(el, s);
+    nameAbcChords(el, s, t);
+    if (names === 'under') KolMelody.markLetters(el, 'var(--letter)');
+    bindFingers(el);
+  }
+  const plainAbc = s => songFor(s).abc.split('\n').filter(l => !/^\s*[TQ]:/.test(l)).join('\n'); // tytuł i tempo są zbędne w aplikacji
+  // Flet prosty: przesunięcie dobrane do skali i łatwych chwytów fletu albo ustawione ręcznie przy pieśni (wymaga wczytanego abcjs)
+  function fluteShift(s) { const f = prefs(s.id).f; return f === null || f === undefined ? KolMelody.fluteFit(plainAbc(s)).shift : f; }
+  const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
+  const octaveless = t => (((t % 12) + 18) % 12) - 6; // akordom oktawa jest obojętna
+  function updateNotesBar(s) {
+    const v = $('#trv'), info = $('#fluteinfo'); if (!settings.flute || !v || !info) return;
+    const t = fluteShift(s), r = KolMelody.range(KolMelody.forTranspose(plainAbc(s), t), t, settings.notation), auto = KolMelody.fluteFit(plainAbc(s)).shift;
+    v.textContent = signed(t); fluteBar(s, t);
+    info.innerHTML = `Tonacja ${t ? 'przesunięta o ' + signed(t) : 'bez zmian'}${r ? ` · dźwięki od <b>${esc(r.lo)}</b> do <b>${esc(r.hi)}</b>` : ''}${r && r.out ? ` · <b>${r.out}</b> poza skalą fletu` : ''}${t !== auto ? ' <button class="btn sec2 sm" id="fluteauto">Dobierz łatwą</button>' : ''}`;
+    if ($('#fluteauto')) $('#fluteauto').onclick = () => { setPref(s.id, 'f', null); renderAbc(s); };
+  }
+  // Chwyty fletu: pasek dźwięków pieśni (jak pasek chwytów gitary) i duży rysunek po dotknięciu dźwięku
+  const fluteSystems = { niem: 'Niemiecki', bar: 'Barokowy' };
+  function fluteBar(s, t) {
+    const bar = $('#flutebar'); if (!bar) return;
+    bar.innerHTML = `<button class="instr" id="flutesys" aria-label="Zmień system fletu">${fluteSystems[settings.fluteSystem]}<small>zmień</small></button>` + KolMelody.used(KolMelody.forTranspose(plainAbc(s), t), t, settings.notation).map(x => {
+      const f = KolMelody.fingerings(x.midi, settings.fluteSystem);
+      return `<div class="chordbox" data-midi="${x.midi}" data-name="${esc(x.name)}"><div class="nm">${esc(x.name)}</div>${f[0] ? KolMelody.fingerSvg(f[0], '72px') : '<div class="lv">poza skalą</div>'}<div class="lv">${f.length > 1 ? f.length + ' wersje' : ''}</div></div>`;
+    }).join('');
+    $('#flutesys').onclick = () => { settings.fluteSystem = settings.fluteSystem === 'bar' ? 'niem' : 'bar'; saveSettings(); fluteBar(s, t); toast(settings.fluteSystem === 'bar' ? 'Chwyty barokowe' : 'Chwyty niemieckie (renesansowe)'); };
+    $$('.chordbox', bar).forEach(b => b.onclick = () => showFingering(+b.dataset.midi, b.dataset.name));
+  }
+  function showFingering(midi, name) {
+    const f = KolMelody.fingerings(midi, settings.fluteSystem);
+    sheet(`<h2>${esc(name)} <small style="color:var(--fg2);font-weight:400">flet ${settings.fluteSystem === 'bar' ? 'barokowy' : 'niemiecki'}</small></h2>
+      <div class="diags fingdiags">${f.map((x, i) => `<div class="d">${KolMelody.fingerSvg(x, '190px')}<div class="lv">${i ? 'inny chwyt' : 'podstawowy'}</div></div>`).join('') || '<p>Tego dźwięku nie da się zagrać na flecie sopranowym.</p>'}
+      ${f.length ? '<div class="fleg"><div>kciuk (z tyłu)</div><div>lewa ręka</div><div>prawa ręka</div></div>' : ''}</div>
+      <p style="color:var(--fg2);font-size:13px">● zakryty, ○ odkryty, ◐ do połowy: kciuk lekko uchyl, a przy dwóch małych otworach zakryj jeden. Jeśli dźwięk nie stroi, sprawdź tabelę swojego fletu.</p>`);
+  }
+  // Dotknięcie litery (w samych literach) pokazuje chwyt; na pięciolinii robi to clickListener abcjs
+  function bindFingers(el) { el.onclick = settings.flute ? e => { const c = e.target.closest('[data-midi]'); if (c) showFingering(+c.dataset.midi, c.dataset.name); } : null; }
+  function notesHelp() {
+    const low = settings.notation === 'int' ? 'C' : 'c';
+    sheet(`<h2>Flet i litery</h2>
+      <p><b>Flet prosty</b>: melodia jest przestawiana do tonacji, w której mieści się w skali fletu sopranowego (szkolnego) i ma najłatwiejsze chwyty. Przyciskami − i + zmienisz ją o pół tonu. Flet brzmi oktawę wyżej, niż jest zapisane.</p>
+      <p><b>Chwyty</b>: przycisk z fletem na dole pokazuje chwyty wszystkich dźwięków pieśni, a dotknięcie nuty albo litery jej chwyt. W tym pasku wybierzesz też system fletu: niemiecki (renesansowy) albo barokowy.</p>
+      <p>Akordy nad nutami pasują do fletu; gitara gra je bez kapodastra. Tekst z akordami i goście zostają w swojej tonacji.</p>
+      <p><b>Litery</b>: ${low} to najniższy dźwięk fletu, <b>${low}'</b> ten sam dźwięk oktawę wyżej${settings.notation === 'int' ? '' : '; h i b to dwa różne dźwięki, fis to f podwyższone'}. Przecinek (np. ${settings.notation === 'int' ? 'A' : 'a'},) oznacza dźwięk niższy niż najniższy na flecie.</p>
+      <p><b>–</b> trzymaj dźwięk dłużej (w samych literach: o jedną miarę), <b>·</b> pauza. Litery nie pokazują dokładnego rytmu: krótkie nuty wyglądają jak ćwierćnuty.</p>`);
   }
   // Akordy nad nutami w polskim zapisie (a, H, B…), jak w tekście (ekran i druk)
-  function nameAbcChords(root, s) {
+  function chordNamer(s, t) {
+    const flats = Kol.flatNames(Kol.allChords(songFor(s)), octaveless(t));
+    return name => { const c = Kol.parseChord(name.trim().replace(/♯/g, '#').replace(/♭/g, 'b'), 'int'); return c && settings.notation === 'pl' ? Kol.chordName(c, 'pl', 0, flats) : name; };
+  }
+  function nameAbcChords(root, s, t) {
     const names = $$('.abcjs-chord', root).flatMap(t => t.querySelectorAll('tspan').length ? [...t.querySelectorAll('tspan')] : [t])
       .map(n => [n, Kol.parseChord(n.textContent.trim().replace(/♯/g, '#').replace(/♭/g, 'b'), 'int')]).filter(x => x[1]);
-    const flats = Kol.flatNames(Kol.allChords(songFor(s)), prefs(s.id).t || 0); // As czy Gis: tak samo jak w tekście
+    const flats = Kol.flatNames(Kol.allChords(songFor(s)), octaveless(t)); // As czy Gis: tak samo jak w tekście
     if (settings.notation === 'pl') names.forEach(([n, c]) => { n.textContent = Kol.chordName(c, 'pl', 0, flats); });
   }
   let abcResize = null;
@@ -457,7 +515,11 @@
     if (abcOn(s)) {
       const txt = Kol.renderSong(s.song, { chords: 'hide', notation: settings.notation }).html;
       const two = hasVariant(s) && s.song.variants[0].abc ? `<div class="wrap nvar">${variantSwitch(s)}</div>` : ''; // dwie melodie: przełącznik jak przy tekście
-      return `<div class="notes abc" id="notes">${two}<div id="abcout" class="abcout" role="img" aria-label="Nuty: ${esc(s.song.title)}"><div class="nload">Wczytuję nuty…</div></div>
+      const nn = (v, n) => `<button data-names="${v}" class="${settings.noteNames === v ? 'on' : ''}" aria-pressed="${settings.noteNames === v}">${n}</button>`;
+      const bar = `<div class="wrap nbar"><div class="varsw" role="group" aria-label="Zapis nut">${nn('off', 'Nuty')}${nn('under', 'Nuty i litery')}${nn('only', 'Litery')}</div>
+        <button class="chip${settings.flute ? ' on' : ''}" id="flute" aria-pressed="${settings.flute}">Flet prosty</button><button class="chip" id="noteshelp" aria-label="Flet i litery – wyjaśnienie">?</button>
+        ${settings.flute ? '<div class="d" id="fluteinfo"></div>' : ''}</div>`;
+      return `<div class="notes abc" id="notes">${bar}${two}<div id="abcout" class="abcout" role="img" aria-label="Nuty: ${esc(s.song.title)}"><div class="nload">Wczytuję nuty…</div></div>
         <div class="wrap"><div class="song no-chords abctext">${txt}</div></div>${swap}</div>`;
     }
     const n = s.notes;
@@ -560,10 +622,11 @@
       <main>${nm ? notesHtml(s) : `<div class="wrap"><div class="song${mode === 'hide' ? ' no-chords' : ''}" id="songtext">
       ${capoInfo.length || s.song.source ? `<div class="meta">${capoInfo.join('')}${s.song.source ? '<div>' + esc(s.song.source) + '</div>' : ''}</div>` : ''}${varBox}${strumBox}
       ${r.html}</div></div>`}</main>
-      <div class="tools">${nm ? '' : chordsPanel}${speedPanel}<div class="row${nm ? '' : ' txt'}">
-        ${nm && !abcOn(s) ? '' : `<div class="grp"><button class="ib" data-tr="-1" aria-label="Obniż">${icon('minus')}</button><span class="v">${r.hasChords ? (p.t > 0 ? '+' + p.t : p.t) : '—'}</span><button class="ib" data-tr="1" aria-label="Podwyższ">${icon('plus')}</button></div>
+      <div class="tools">${nm ? (settings.flute && abcOn(s) && panel === 'chords' ? '<div class="panel chordbar" id="flutebar"></div>' : '') : chordsPanel}${speedPanel}<div class="row${nm ? '' : ' txt'}">
+        ${nm && !abcOn(s) ? '' : `<div class="grp"><button class="ib" data-tr="-1" aria-label="Obniż">${icon('minus')}</button><span class="v" id="trv">${nm && settings.flute ? '' : r.hasChords || nm ? (p.t > 0 ? '+' + p.t : p.t) : '—'}</span><button class="ib" data-tr="1" aria-label="Podwyższ">${icon('plus')}</button></div>
         ${nm ? '' : `<button class="btn sm sec2" id="mode" ${r.hasChords ? '' : 'disabled'}>${modeLabel}</button>`}`}
         ${hasNotes(s) ? `<button class="ib${nm ? ' on' : ''}" id="pnotes" aria-label="${nm ? 'Pokaż tekst' : 'Pokaż nuty'}">${icon('note')}</button>` : ''}
+        ${nm && settings.flute && abcOn(s) ? `<button class="ib${panel === 'chords' ? ' on' : ''}" id="pchords" aria-label="Chwyty fletu">${icon('recorder')}</button>` : ''}
         ${nm ? '' : `<button class="ib${panel === 'chords' ? ' on' : ''}" id="pchords" aria-label="Chwyty" ${r.hasChords ? '' : 'disabled'}>${icon('guitar')}</button>`}
         <div class="grp fsgrp"><button class="ib" data-fs="-1" aria-label="Mniejsza czcionka"><span style="font-size:13px;font-weight:700">A−</span></button><button class="ib" data-fs="1" aria-label="Większa czcionka"><span style="font-size:17px;font-weight:700">A+</span></button></div>
         <button class="ib${auto.on ? ' on' : ''}" id="auto" aria-label="Autoprzewijanie">${icon(auto.on ? 'pause' : 'play')}</button>
@@ -1307,7 +1370,12 @@
       if (Session.active && Session.current && Session.current.id === id) { Session.current.t = t; Session.sendState(); }
       keepScroll(render);
     };
-    $$('[data-tr]').forEach(b => b.onclick = () => setTranspose(((prefs(id).t + parseInt(b.dataset.tr, 10)) + 18) % 12 - 6));
+    const fluteOn = () => settings.flute && !!$('#abcout');
+    const fluteStep = d => { if (!window.ABCJS) return; const s = byId[id], m = KolMelody.MAX_SHIFT; setPref(id, 'f', Math.max(-m, Math.min(m, fluteShift(s) + d))); renderAbc(s); };
+    $$('[data-names]').forEach(b => b.onclick = () => { settings.noteNames = b.dataset.names; saveSettings(); if (settings.noteNames !== 'off') record('feat', 'litery'); keepScroll(render); });
+    $('#flute')?.addEventListener('click', () => { settings.flute = !settings.flute; saveSettings(); if (settings.flute) record('feat', 'flet'); keepScroll(render); });
+    $('#noteshelp')?.addEventListener('click', notesHelp);
+    $$('[data-tr]').forEach(b => b.onclick = () => fluteOn() ? fluteStep(parseInt(b.dataset.tr, 10)) : setTranspose(((prefs(id).t + parseInt(b.dataset.tr, 10)) + 18) % 12 - 6));
     $('#tonotes')?.addEventListener('click', e => { const t = parseInt(e.currentTarget.dataset.t, 10); setTranspose(t); toast(t ? 'Akordy w tonacji nut' : 'Akordy w tonacji śpiewnika'); });
     $('#mode')?.addEventListener('click', () => {
       const order = ['show', 'easy', 'hide']; const cur = prefs(id).c || settings.chords;
@@ -1515,6 +1583,9 @@
         <div class="setrow"><div>Spis treści</div>${psw('toc')}</div>
         <div class="setrow"><div>Akordy<div class="d">w stroju i wersji ustawionej przy pieśni</div></div>${psw('chords')}</div>
         <div class="setrow"><div>Nuty<div class="d">nad tekstem, w pieśniach, które je mają${printList.length ? ` (${printList.filter(id => hasNotes(byId[id])).length} z ${printList.length})` : ''}; wielkość jak w śpiewniku, a na A4 większe niż na A5</div></div>${psw('notes')}</div>
+        ${o.notes ? `<div class="setrow"><div>Zapis nut<div class="d">litery: c, d, e…</div></div>${pseg('names', [['off', 'Nuty'], ['under', 'Nuty i litery'], ['only', 'Litery']])}</div>
+        <div class="setrow"><div>Na flet prosty<div class="d">łatwa tonacja i skala fletu sopranowego; akordy w tekście też w tej tonacji</div></div>${psw('flute')}</div>${o.flute ? `<div class="setrow"><div>Chwyty fletu<div class="d">rysunki</div></div>${pseg('fingers', [['off', 'Bez'], ['set', 'Zestaw'], ['under', 'Pod nutami']])}</div>
+        <div class="setrow"><div>System fletu<div class="d">różnią się chwytami f, fis i gis</div></div><div class="seg-ctl">${Object.entries(fluteSystems).map(([v, n]) => `<button data-fsys="${v}" class="${settings.fluteSystem === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>` : ''}` : ''}
         <div class="setrow"><div>Każda pieśń od nowej strony<div class="d">wyłączone: krótkie pieśni dzielą stronę</div></div>${psw('newPage')}</div>
         <div class="setrow"><div style="flex:1">Tytuł na pierwszej stronie<input id="p-title" type="text" value="${esc(o.title)}" placeholder="np. Kolędy – Wigilia 2026" style="margin-top:6px;width:100%"></div></div>
         <p class="d" style="margin:8px 0 0">Każda pieśń mieści się na jednej stronie: dłuższe dostają mniejszą czcionkę albo dwa łamy, ale nie mniejszą niż czytelna. Tylko bardzo długie, zwłaszcza z nutami, przechodzą na kolejną stronę.</p></div>
@@ -1524,7 +1595,8 @@
   function bindPrint() {
     const re = () => keepScroll(render);
     $$('[data-pset]').forEach(b => b.onclick = () => { printOpts[b.dataset.pset] = b.dataset.val; savePrint(); re(); });
-    $$('[data-ptoggle]').forEach(b => b.onclick = () => { printOpts[b.dataset.ptoggle] = !printOpts[b.dataset.ptoggle]; savePrint(); b.classList.toggle('on', printOpts[b.dataset.ptoggle]); });
+    $$('[data-ptoggle]').forEach(b => b.onclick = () => { printOpts[b.dataset.ptoggle] = !printOpts[b.dataset.ptoggle]; savePrint(); b.classList.toggle('on', printOpts[b.dataset.ptoggle]); if (['notes', 'flute'].includes(b.dataset.ptoggle)) re(); });
+    $$('[data-fsys]').forEach(b => b.onclick = () => { settings.fluteSystem = b.dataset.fsys; saveSettings(); re(); });
     $$('[data-pmove]').forEach(b => b.onclick = () => { const [i, d] = b.dataset.pmove.split(':').map(Number); const j = i + d; if (j < 0 || j >= printList.length) return; [printList[i], printList[j]] = [printList[j], printList[i]]; savePrint(); re(); });
     $$('[data-prm]').forEach(b => b.onclick = () => { printList.splice(+b.dataset.prm, 1); savePrint(); re(); });
     $('#p-add').onclick = pickSongs;
@@ -1556,10 +1628,11 @@
       el.querySelector('#pk-done').onclick = () => { closeSheet(); keepScroll(render); };
     });
   }
+  const printShift = s => (printOpts.notes && printOpts.flute && songFor(s).abc && window.ABCJS ? fluteShift(s) : prefs(s.id).t || 0);
   // Nuty do druku: zapis ABC albo skany wczytane do dokumentu (drukowany dokument nie ma dostępu do serwera)
   async function printNotes(s) {
     const song = songFor(s);
-    if (song.abc) { await loadAbcjs(); return { abc: song.abc, transpose: prefs(s.id).t, rename: root => nameAbcChords(root, s) }; }
+    if (song.abc) { await loadAbcjs(); const t = printShift(s); return { abc: plainAbc(s), transpose: t, notation: settings.notation, names: printOpts.names === 'off' ? '' : printOpts.names, fingers: printOpts.flute && printOpts.fingers !== 'off' ? printOpts.fingers : '', system: settings.fluteSystem, chord: chordNamer(s, t), rename: root => nameAbcChords(root, s, t) }; }
     const scans = [];
     for (let i = 1; i <= s.notes.n; i++) {
       const url = await noteObjectUrl(noteUrl(s, i));
@@ -1589,11 +1662,13 @@
       const o = printOpts;
       const items = printList.map(id => {
         const s = byId[id], p = prefs(id);
-        const r = Kol.renderSong(songFor(s), { transpose: p.t, notation: settings.notation, chords: o.chords ? 'show' : 'hide', repeatChords: false });
+        const nt = notes[id], flute = !!(nt && nt.abc && o.flute), t = flute ? octaveless(nt.transpose) : p.t; // z fletem tekst ma te same akordy co nuty
+        const r = Kol.renderSong(songFor(s), { transpose: t, notation: settings.notation, chords: o.chords ? 'show' : 'hide', repeatChords: false });
         const meta = [];
-        if (o.chords && s.song.capo) meta.push(`Kapodaster: ${s.song.capo}. próg`);
-        if (o.chords && p.t) meta.push(`transpozycja ${p.t > 0 ? '+' : ''}${p.t}`);
-        const nt = notes[id];
+        if (flute) meta.push(`flet prosty${nt.transpose ? `, tonacja ${signed(nt.transpose)}` : ''}${o.chords && s.song.capo ? ', gitara bez kapodastra' : ''}`);
+        else if (nt && nt.scans && (o.flute || o.names !== 'off')) meta.push('tylko skan nut: bez liter i dopasowania do fletu');
+        if (!flute && o.chords && s.song.capo) meta.push(`Kapodaster: ${s.song.capo}. próg`);
+        if (!flute && o.chords && p.t) meta.push(`transpozycja ${p.t > 0 ? '+' : ''}${p.t}`);
         if (o.chords && nt && nt.scans && (((notesShift(s) || 0) - p.t) % 12)) meta.push('nuty w innej tonacji niż akordy');
         return { id, notes: nt, title: s.song.title, meta: meta.join(' · '), html: r.html };
       });
